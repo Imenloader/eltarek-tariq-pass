@@ -1,0 +1,113 @@
+{
+  "entities": {
+    "PlatformTicket": {
+      "title": "PlatformTicket",
+      "description": "Operational ticket representing a TARIQ PASS Deal-Lock Passport, AUA Trade-In valuation voucher, 3S aftersales booking, B2B Incolease fleet quote, or VoC escalation.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID of the ticket creator.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ticketCode": {
+          "type": "string",
+          "description": "Human-readable ticket code (e.g. TP-2026-8492).",
+          "minLength": 3,
+          "maxLength": 40,
+          "pattern": "^[A-Z0-9\\-]+$"
+        },
+        "type": {
+          "type": "string",
+          "description": "Operational module category.",
+          "enum": [
+            "DEAL_PASSPORT",
+            "AUA_TRADE_IN",
+            "SERVICE_3S",
+            "B2B_FLEET",
+            "VOC_ESCALATION"
+          ]
+        },
+        "branchId": {
+          "type": "string",
+          "description": "Canonical El Tarek branch identifier (e.g. BR-13).",
+          "minLength": 2,
+          "maxLength": 32,
+          "pattern": "^[A-Z0-9\\-]+$"
+        },
+        "branchNameAr": {
+          "type": "string",
+          "description": "Arabic branch label.",
+          "minLength": 2,
+          "maxLength": 160
+        },
+        "branchNameEn": {
+          "type": "string",
+          "description": "English branch label.",
+          "minLength": 2,
+          "maxLength": 160
+        },
+        "summaryAr": {
+          "type": "string",
+          "description": "Arabic operational summary of the deal, trade-in, or service.",
+          "minLength": 2,
+          "maxLength": 500
+        },
+        "summaryEn": {
+          "type": "string",
+          "description": "English operational summary of the deal, trade-in, or service.",
+          "minLength": 2,
+          "maxLength": 500
+        },
+        "amountEgp": {
+          "type": "number",
+          "description": "Transaction value in EGP."
+        },
+        "status": {
+          "type": "string",
+          "description": "Current operational workflow state.",
+          "enum": [
+            "LOCKED_ACTIVE",
+            "ASSIGNED_SLA_15M",
+            "PDI_IN_PROGRESS",
+            "RESOLVED"
+          ]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last status update."
+        }
+      },
+      "required": [
+        "ownerId",
+        "ticketCode",
+        "type",
+        "branchId",
+        "branchNameAr",
+        "branchNameEn",
+        "summaryAr",
+        "summaryEn",
+        "amountEgp",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/tickets/{ticketId}": {
+      "schema": {
+        "$ref": "#/entities/PlatformTicket"
+      },
+      "description": "User-scoped operational tickets across Deal-Lock Passports, AUA Trade-Ins, 3S Service Bookings, and B2B Fleet proposals."
+    }
+  }
+}

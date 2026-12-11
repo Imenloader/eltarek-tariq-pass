@@ -1,0 +1,130 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default-Deny Catch-All)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Hardened Global Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    // Validation Blueprint for PlatformTicket (Synced verbatim with firebase-blueprint.json)
+    function isValidPlatformTicket(data) {
+      return data.keys().hasAll([
+        'ownerId',
+        'ticketCode',
+        'type',
+        'branchId',
+        'branchNameAr',
+        'branchNameEn',
+        'summaryAr',
+        'summaryEn',
+        'amountEgp',
+        'status',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'ownerId',
+        'ticketCode',
+        'type',
+        'branchId',
+        'branchNameAr',
+        'branchNameEn',
+        'summaryAr',
+        'summaryEn',
+        'amountEgp',
+        'status',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.ownerId is string &&
+      data.ownerId.size() >= 1 &&
+      data.ownerId.size() <= 128 &&
+      data.ownerId.matches('^[a-zA-Z0-9_\\-]+$') &&
+      data.ownerId == request.auth.uid &&
+      data.ticketCode is string &&
+      data.ticketCode.size() >= 3 &&
+      data.ticketCode.size() <= 40 &&
+      data.ticketCode.matches('^[A-Z0-9\\-]+$') &&
+      data.type is string &&
+      data.type.size() <= 32 &&
+      (data.type in ['DEAL_PASSPORT', 'AUA_TRADE_IN', 'SERVICE_3S', 'B2B_FLEET', 'VOC_ESCALATION']) &&
+      data.branchId is string &&
+      data.branchId.size() >= 2 &&
+      data.branchId.size() <= 32 &&
+      data.branchId.matches('^[A-Z0-9\\-]+$') &&
+      data.branchNameAr is string &&
+      data.branchNameAr.size() >= 2 &&
+      data.branchNameAr.size() <= 160 &&
+      data.branchNameEn is string &&
+      data.branchNameEn.size() >= 2 &&
+      data.branchNameEn.size() <= 160 &&
+      data.summaryAr is string &&
+      data.summaryAr.size() >= 2 &&
+      data.summaryAr.size() <= 500 &&
+      data.summaryEn is string &&
+      data.summaryEn.size() >= 2 &&
+      data.summaryEn.size() <= 500 &&
+      data.amountEgp is number &&
+      data.amountEgp >= 0 &&
+      data.amountEgp <= 100000000 &&
+      data.status is string &&
+      data.status.size() <= 32 &&
+      (data.status in ['LOCKED_ACTIVE', 'ASSIGNED_SLA_15M', 'PDI_IN_PROGRESS', 'RESOLVED']) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isStatusTransitionAction() {
+      return existing().ownerId == request.auth.uid &&
+        existing().status != 'RESOLVED' &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+    }
+
+    match /tickets/{ticketId} {
+      allow get: if isSignedIn() && isValidId(ticketId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+
+      allow create: if isVerifiedUser() &&
+        isValidId(ticketId) &&
+        isValidPlatformTicket(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if (
+        isVerifiedUser() &&
+        isValidId(ticketId) &&
+        isValidPlatformTicket(incoming()) && (
+          (isStatusTransitionAction() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+        )
+      );
+
+      allow delete: if isVerifiedUser() &&
+        isValidId(ticketId) &&
+        existing().ownerId == request.auth.uid;
+    }
+  }
+}
