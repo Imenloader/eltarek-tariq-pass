@@ -126,34 +126,44 @@ def chroma_key_cell(cell: Image.Image) -> Image.Image:
 
 
 def fit_tiles_uniformly(keyed_cells: list[Image.Image]) -> list[Image.Image]:
-    """Crop opaque character bboxes and normalize with a shared scale so heads/shoulders stay locked."""
-    cropped_list: list[Image.Image | None] = []
+    """Normalize with a shared scale and lock head center X + top Y so face never jitters across poses."""
+    items: list[dict | None] = []
     max_cw = 1
     max_ch = 1
     for cell_rgba in keyed_cells:
         bbox = cell_rgba.getbbox()
         if not bbox:
-            cropped_list.append(None)
+            items.append(None)
             continue
         cropped = cell_rgba.crop(bbox)
-        cropped_list.append(cropped)
-        max_cw = max(max_cw, cropped.size[0])
-        max_ch = max(max_ch, cropped.size[1])
+        cw, ch = cropped.size
+        # Find head horizontal center inside top 34% so extended pointing arms never shift the face
+        head_band = cropped.crop((0, 0, cw, max(1, int(ch * 0.34))))
+        head_bbox = head_band.getbbox()
+        head_cx = ((head_bbox[0] + head_bbox[2]) / 2.0) if head_bbox else (cw / 2.0)
+        items.append({"img": cropped, "cw": cw, "ch": ch, "head_cx": head_cx})
+        max_cw = max(max_cw, cw)
+        max_ch = max(max_ch, ch)
 
-    max_w = TILE_SIZE - 12
-    max_h = TILE_SIZE - 10
+    max_w = TILE_SIZE - 16
+    max_h = TILE_SIZE - 12
     shared_scale = min(max_w / max_cw, max_h / max_ch)
 
     tiles: list[Image.Image] = []
-    for cropped in cropped_list:
+    for item in items:
         tile = Image.new("RGBA", (TILE_SIZE, TILE_SIZE), (0, 0, 0, 0))
-        if cropped is not None:
-            cw, ch = cropped.size
+        if item is not None:
+            cw, ch = item["cw"], item["ch"]
             nw = max(1, int(round(cw * shared_scale)))
             nh = max(1, int(round(ch * shared_scale)))
-            resized = cropped.resize((nw, nh), Image.Resampling.LANCZOS)
-            ox = (TILE_SIZE - nw) // 2
-            oy = TILE_SIZE - nh  # Flush bottom baseline for rock-steady transitions
+            scaled_head_cx = item["head_cx"] * shared_scale
+            resized = item["img"].resize((nw, nh), Image.Resampling.LANCZOS)
+
+            ox = int(round((TILE_SIZE / 2.0) - scaled_head_cx))
+            # Clamp horizontally only if image overflows tile boundary
+            ox = max(0, min(TILE_SIZE - nw, ox))
+            # Keep head locked cleanly near top edge without floating off bottom edge
+            oy = max(4, TILE_SIZE - nh)
             tile.paste(resized, (ox, oy), resized)
         tiles.append(tile)
     return tiles

@@ -1,12 +1,15 @@
 import React from 'react';
 import {
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  FileBarChart2,
   Gauge,
   MessageSquareText,
   MousePointerClick,
   Pause,
   Play,
+  RotateCcw,
   Sparkles,
   Volume2,
   VolumeX,
@@ -32,6 +35,8 @@ export interface PointerVisualState {
   x: number;
   y: number;
   clicking: boolean;
+  gliding: boolean;
+  mode: 'click' | 'focus' | 'none';
   callout: string;
   waitingForPresenter: boolean;
 }
@@ -41,6 +46,7 @@ export interface ShowcaseOverlayProps {
   themeMode: 'dark' | 'light';
   isActive: boolean;
   isWelcomeOpen: boolean;
+  isFinaleOpen: boolean;
   demoMode: ShowcaseDemoMode;
   showCaptions: boolean;
   chapters: ShowcaseChapterSummary[];
@@ -69,6 +75,9 @@ export interface ShowcaseOverlayProps {
   onToggleCaptions: () => void;
   onToggleDemoMode: () => void;
   onToggleSpeed: () => void;
+  onOpenFullStudy: () => void;
+  onReplayTour: () => void;
+  onCloseFinale: () => void;
 }
 
 function formatTimer(seconds: number): string {
@@ -83,6 +92,7 @@ export const ShowcaseOverlay: React.FC<ShowcaseOverlayProps> = ({
   themeMode,
   isActive,
   isWelcomeOpen,
+  isFinaleOpen,
   demoMode,
   showCaptions,
   chapters,
@@ -110,6 +120,9 @@ export const ShowcaseOverlay: React.FC<ShowcaseOverlayProps> = ({
   onToggleCaptions,
   onToggleDemoMode,
   onToggleSpeed,
+  onOpenFullStudy,
+  onReplayTour,
+  onCloseFinale,
 }) => {
   const isAr = lang === 'ar';
   const isDark = themeMode === 'dark';
@@ -119,14 +132,12 @@ export const ShowcaseOverlay: React.FC<ShowcaseOverlayProps> = ({
     return isAr ? `${mins} د` : `${mins}m`;
   }, [totalDurationSec, isAr]);
 
-  // Flip compact corner HUD to top if target overlaps the bottom area
   const shouldFlipToTop = React.useMemo(() => {
     if (!highlightRect || viewportHeight <= 0) return false;
     const targetBottom = highlightRect.top + highlightRect.height;
     return targetBottom > viewportHeight - 190 && highlightRect.top > 180;
   }, [highlightRect, viewportHeight]);
 
-  // Compute pointer direction relative to the HUD corner so the avatar looks/points toward the target
   const hudCenterX = isAr ? viewportWidth - 205 : 205;
   const pointDirection: 'left' | 'right' | 'center' = !pointerState.visible
     ? 'center'
@@ -137,7 +148,7 @@ export const ShowcaseOverlay: React.FC<ShowcaseOverlayProps> = ({
         : 'center';
 
   // 1. Welcome Gate Modal (first visit)
-  if (isWelcomeOpen && !isActive) {
+  if (isWelcomeOpen && !isActive && !isFinaleOpen) {
     return (
       <div
         className="no-print fixed inset-0 z-[120] flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-md"
@@ -173,6 +184,7 @@ export const ShowcaseOverlay: React.FC<ShowcaseOverlayProps> = ({
               isMuted={false}
               pointerVisible={false}
               pointerClicking={false}
+              pointerMode="none"
               pointDirection="center"
               size="lg"
               lang={lang}
@@ -181,7 +193,7 @@ export const ShowcaseOverlay: React.FC<ShowcaseOverlayProps> = ({
               <div className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-[11px] font-bold text-emerald-400">
                 <Sparkles className="h-3 w-3" />
                 <span>
-                  {isAr ? `عرض تفاعلي مباشر • ${durationMinutesLabel}` : `Live Product Demo • ${durationMinutesLabel}`}
+                  {isAr ? `عرض تفاعلي خفيف • ${durationMinutesLabel}` : `Light Live Demo • ${durationMinutesLabel}`}
                 </span>
               </div>
               <h2 id="showcase-welcome-title" className="text-xl sm:text-2xl font-bold leading-snug">
@@ -196,8 +208,8 @@ export const ShowcaseOverlay: React.FC<ShowcaseOverlayProps> = ({
             }`}
           >
             {isAr
-              ? 'مرشد تفاعلي بالصوت والمؤشر يضغط معك على أزرار المنصة الحقيقية، ويعرض أهم ٣ فجوات موثّقة في تجربة خفيفة دون أي تعقيد.'
-              : 'A crisp guided walkthrough with a live executive presenter and pointer clicking real controls alongside 3 verified strategic gaps.'}
+              ? 'جولة سريعة مثل الفيديو المسجل: سهم حي يشير لكل زر خطوة بخطوة، مع أهم ٣ فجوات موثقة وخلاصة الإدارة في أقل من دقيقتين.'
+              : 'A fast Loom-style walkthrough: a live pointer guides you button by button alongside 3 verified strategic gaps and executive ROI.'}
           </p>
 
           <div
@@ -208,8 +220,8 @@ export const ShowcaseOverlay: React.FC<ShowcaseOverlayProps> = ({
             }`}
           >
             <div>
-              <div className="font-bold text-emerald-400 text-sm">5</div>
-              <div className="text-[11px]">{isAr ? 'فصول قصيرة' : 'Chapters'}</div>
+              <div className="font-bold text-emerald-400 text-sm">8</div>
+              <div className="text-[11px]">{isAr ? 'خطوات سريعة' : 'Quick Steps'}</div>
             </div>
             <div>
               <div className="font-bold text-amber-400 text-sm tabular-nums" dir="ltr">
@@ -249,7 +261,118 @@ export const ShowcaseOverlay: React.FC<ShowcaseOverlayProps> = ({
     );
   }
 
-  // 2. Permanent Compact Floating Launcher when idle
+  // 2. Executive Closing Finale Card
+  if (isFinaleOpen) {
+    return (
+      <div
+        className="no-print fixed inset-0 z-[120] flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-md"
+        role="dialog"
+        aria-modal="true"
+        data-testid="showcase-finale-card"
+        dir={isAr ? 'rtl' : 'ltr'}
+      >
+        <div
+          className={`relative w-full max-w-md rounded-3xl border p-6 shadow-2xl ${
+            isDark
+              ? 'bg-slate-900/95 border-[#D4AF37]/50 text-white'
+              : 'bg-white border-slate-200 text-slate-900'
+          }`}
+        >
+          <button
+            type="button"
+            onClick={onCloseFinale}
+            aria-label={isAr ? 'إغلاق' : 'Close'}
+            className={`absolute top-4 ${isAr ? 'left-4' : 'right-4'} rounded-full p-2 transition-colors ${
+              isDark
+                ? 'text-slate-400 hover:bg-slate-800 hover:text-white'
+                : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900'
+            }`}
+          >
+            <X className="h-5 w-5" />
+          </button>
+
+          <div className="flex items-center gap-4">
+            <PresenterAvatar
+              chapter={5}
+              isSpeaking={false}
+              isMuted={false}
+              pointerVisible={false}
+              pointerClicking={false}
+              pointerMode="none"
+              pointDirection="center"
+              size="lg"
+              lang={lang}
+            />
+            <div className="space-y-1.5 min-w-0">
+              <div className="inline-flex items-center gap-1.5 rounded-full border border-[#D4AF37]/40 bg-[#D4AF37]/15 px-3 py-1 text-[11px] font-bold text-[#D4AF37]">
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                <span>
+                  {isAr ? 'اكتملت الجولة التنفيذية بنجاح' : 'Executive Walkthrough Complete'}
+                </span>
+              </div>
+              <h2 className="text-xl font-extrabold leading-snug">
+                {isAr
+                  ? 'طارق باس جاهز للانطلاق في 60 يوماً'
+                  : 'Tariq Pass Is Ready for a 60-Day Pilot'}
+              </h2>
+            </div>
+          </div>
+
+          <p
+            className={`mt-4 text-sm leading-relaxed ${
+              isDark ? 'text-slate-300' : 'text-slate-600'
+            }`}
+          >
+            {isAr
+              ? 'رأيت عملياً كيف يتنقل العميل في المنصة، وأهم ٣ فجوات موثقة، وخطة التجربة المقترحة في ٣ فروع. يمكنك الآن فتح الدراسة الكاملة ومصفوفة الـ ١٥ فرصة، أو إعادة الجولة في أي وقت.'
+              : 'You just saw the buyer flow, 3 documented gaps, and the 3-branch pilot plan live. Open the full 15-opportunity study now, replay, or explore freely.'}
+          </p>
+
+          <div className="mt-5 space-y-2.5">
+            <button
+              type="button"
+              onClick={onOpenFullStudy}
+              className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#D4AF37] to-amber-500 px-5 py-3 text-sm font-extrabold text-[#0B0F17] shadow-lg hover:brightness-105 transition-all cursor-pointer"
+            >
+              <FileBarChart2 className="h-4 w-4" />
+              <span>
+                {isAr ? 'فتح الدراسة الكاملة ومصفوفة الـ ١٥ فرصة' : 'Open Full Study & 15-Opportunity Matrix'}
+              </span>
+            </button>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={onReplayTour}
+                className={`inline-flex items-center justify-center gap-1.5 rounded-2xl border px-4 py-2.5 text-xs font-bold transition-colors cursor-pointer ${
+                  isDark
+                    ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20'
+                    : 'border-emerald-600/30 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                }`}
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                <span>{isAr ? 'إعادة الجولة' : 'Replay Demo'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={onCloseFinale}
+                className={`inline-flex items-center justify-center gap-1.5 rounded-2xl border px-4 py-2.5 text-xs font-bold transition-colors cursor-pointer ${
+                  isDark
+                    ? 'border-slate-700 text-slate-300 hover:bg-slate-800 hover:text-white'
+                    : 'border-slate-300 text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                <span>{isAr ? 'تصفّح بحرية' : 'Explore Freely'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // 3. Permanent Compact Floating Launcher when idle
   if (!isActive) {
     return (
       <div
@@ -272,6 +395,7 @@ export const ShowcaseOverlay: React.FC<ShowcaseOverlayProps> = ({
             isMuted={false}
             pointerVisible={false}
             pointerClicking={false}
+            pointerMode="none"
             pointDirection="center"
             size="sm"
             lang={lang}
@@ -290,7 +414,7 @@ export const ShowcaseOverlay: React.FC<ShowcaseOverlayProps> = ({
     );
   }
 
-  // 3. Active Mode: Spotlight + Crisp Loom-Style Arrow + Sleek Compact Corner Presenter HUD
+  // 4. Active Mode: Spotlight + Zero-Lag Loom Pointer + Sleek Compact Corner Presenter HUD
   const padding = 8;
   const spotTop = highlightRect ? Math.max(4, highlightRect.top - padding) : 0;
   const spotLeft = highlightRect ? Math.max(4, highlightRect.left - padding) : 0;
@@ -322,7 +446,7 @@ export const ShowcaseOverlay: React.FC<ShowcaseOverlayProps> = ({
       {highlightRect ? (
         <div
           aria-hidden="true"
-          className="fixed z-[106] pointer-events-none rounded-2xl border-2 border-emerald-400 transition-all duration-300 ease-out"
+          className="fixed z-[106] pointer-events-none rounded-2xl border-2 border-emerald-400 transition-all duration-200 ease-out"
           style={{
             top: `${spotTop}px`,
             left: `${spotLeft}px`,
@@ -337,11 +461,11 @@ export const ShowcaseOverlay: React.FC<ShowcaseOverlayProps> = ({
       ) : (
         <div
           aria-hidden="true"
-          className="fixed inset-0 z-[105] pointer-events-none bg-slate-950/40 transition-opacity duration-300"
+          className="fixed inset-0 z-[105] pointer-events-none bg-slate-950/40 transition-opacity duration-200"
         />
       )}
 
-      {/* Loom-Style Continuous Animated Pointer + Click Ripple + Concise Action Pill */}
+      {/* Loom-Style Animated Pointer (transitions ONLY when gliding between targets; zero scroll lag) */}
       {pointerState.visible && (
         <div
           aria-hidden="true"
@@ -349,7 +473,9 @@ export const ShowcaseOverlay: React.FC<ShowcaseOverlayProps> = ({
           className="fixed top-0 left-0 z-[112] pointer-events-none"
           style={{
             transform: `translate3d(${pointerState.x}px, ${pointerState.y}px, 0)`,
-            transition: 'transform 620ms cubic-bezier(0.22, 1, 0.36, 1)',
+            transition: pointerState.gliding
+              ? 'transform 500ms cubic-bezier(0.22, 1, 0.36, 1)'
+              : 'none',
           }}
         >
           <span
@@ -370,7 +496,7 @@ export const ShowcaseOverlay: React.FC<ShowcaseOverlayProps> = ({
             />
           )}
 
-          {/* Sharp High-Contrast 34px Pointer Arrow */}
+          {/* Crisp 34px Pointer Arrow aligned so the tip sits right on (x, y) */}
           <svg
             width="34"
             height="34"
@@ -378,7 +504,7 @@ export const ShowcaseOverlay: React.FC<ShowcaseOverlayProps> = ({
             className={`drop-shadow-[0_6px_12px_rgba(0,0,0,0.75)] transition-transform duration-150 ${
               pointerState.clicking ? 'scale-90' : 'scale-100'
             }`}
-            style={{ transformOrigin: 'top left' }}
+            style={{ transform: 'translate(-3px, -2px)', transformOrigin: 'top left' }}
           >
             <path
               d="M3 2 L27 13.5 L16.5 17 L13 28 Z"
@@ -402,7 +528,7 @@ export const ShowcaseOverlay: React.FC<ShowcaseOverlayProps> = ({
         </div>
       )}
 
-      {/* Sleek Compact Corner Presenter HUD (Small, Unobtrusive, Animated Spritesheet Guide) */}
+      {/* Compact Corner Presenter HUD */}
       <div
         role="region"
         aria-label={isAr ? 'المرشد التفاعلي للعرض' : 'Interactive Presenter HUD'}
@@ -418,7 +544,6 @@ export const ShowcaseOverlay: React.FC<ShowcaseOverlayProps> = ({
               : 'bg-white/96 border-slate-200 text-slate-900'
           }`}
         >
-          {/* Main Compact Row: Animated Spritesheet Avatar + Compact Action Controls */}
           <div className="flex items-center gap-3">
             <PresenterAvatar
               chapter={currentStep.chapter}
@@ -426,16 +551,16 @@ export const ShowcaseOverlay: React.FC<ShowcaseOverlayProps> = ({
               isMuted={isMuted}
               pointerVisible={pointerState.visible}
               pointerClicking={pointerState.clicking}
+              pointerMode={pointerState.mode}
               pointDirection={pointDirection}
               size="md"
               lang={lang}
             />
 
             <div className="flex-1 min-w-0 space-y-1.5">
-              {/* Top Meta Line: Chapter + Live Timer (MM:SS / MM:SS) + CC + Exit */}
               <div className="flex items-center justify-between gap-1.5">
                 <span className="truncate text-[11px] font-extrabold text-emerald-400">
-                  {isAr ? currentStep.chapterTitleAr : currentStep.chapterTitleEn}
+                  {isAr ? currentStep.badgeAr : currentStep.badgeEn}
                 </span>
 
                 <div className="flex items-center gap-1 shrink-0">
@@ -482,12 +607,10 @@ export const ShowcaseOverlay: React.FC<ShowcaseOverlayProps> = ({
                 </div>
               </div>
 
-              {/* Crisp 1-Line Scene Title */}
               <div className="text-xs font-bold leading-snug truncate" title={displayTitle}>
                 {displayTitle}
               </div>
 
-              {/* Ultra-Compact 5-Chapter Progress Strip */}
               <div
                 className="grid grid-cols-5 gap-1"
                 role="tablist"
@@ -519,7 +642,6 @@ export const ShowcaseOverlay: React.FC<ShowcaseOverlayProps> = ({
                 })}
               </div>
 
-              {/* Compact Transport Row */}
               <div className="flex items-center justify-between gap-1 pt-0.5">
                 <div className="flex items-center gap-1">
                   <button
@@ -562,7 +684,7 @@ export const ShowcaseOverlay: React.FC<ShowcaseOverlayProps> = ({
 
                   <button
                     type="button"
-                    onClick={isLastStep ? onStopTour : onNextStep}
+                    onClick={onNextStep}
                     aria-label={
                       isLastStep
                         ? isAr
@@ -572,13 +694,19 @@ export const ShowcaseOverlay: React.FC<ShowcaseOverlayProps> = ({
                           ? 'المشهد التالي'
                           : 'Next Scene'
                     }
-                    className={`rounded-lg p-1.5 border transition-colors cursor-pointer ${
-                      isDark
-                        ? 'border-slate-700 hover:bg-slate-800 text-slate-200'
-                        : 'border-slate-200 hover:bg-slate-100 text-slate-700'
+                    className={`rounded-lg px-2 py-1.5 border text-[11px] font-bold transition-colors cursor-pointer ${
+                      isLastStep
+                        ? 'border-[#D4AF37]/50 bg-[#D4AF37]/15 text-[#D4AF37] hover:bg-[#D4AF37]/25'
+                        : isDark
+                          ? 'border-slate-700 hover:bg-slate-800 text-slate-200'
+                          : 'border-slate-200 hover:bg-slate-100 text-slate-700'
                     }`}
                   >
-                    <NextIcon className="h-3.5 w-3.5" />
+                    {isLastStep ? (
+                      <span>{isAr ? 'إنهاء' : 'Finish'}</span>
+                    ) : (
+                      <NextIcon className="h-3.5 w-3.5" />
+                    )}
                   </button>
                 </div>
 
@@ -646,7 +774,6 @@ export const ShowcaseOverlay: React.FC<ShowcaseOverlayProps> = ({
             </div>
           </div>
 
-          {/* Collapsible Concise Captions Drawer (Hidden by default per user feedback) */}
           {showCaptions && (
             <p
               aria-live="polite"

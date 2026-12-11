@@ -8,21 +8,23 @@ export interface PresenterAvatarProps {
   isMuted: boolean;
   pointerVisible: boolean;
   pointerClicking: boolean;
+  pointerMode?: 'click' | 'focus' | 'none';
   /** Direction from the presenter avatar toward the active screen target. */
   pointDirection: 'left' | 'right' | 'center';
   size?: 'sm' | 'md' | 'lg';
   lang: 'ar' | 'en';
 }
 
-const SPRITE_FRAMES_STRATEGIC = [1, 2, 7, 1, 3, 2];
-const SPRITE_FRAMES_INTERACTIVE = [1, 2, 3, 1, 0, 2];
+const SPRITE_FRAMES_STRATEGIC = [7, 1, 2, 7, 1, 3];
+const SPRITE_FRAMES_INTERACTIVE = [1, 2, 1, 3, 2, 1];
 
 /**
- * Renders the custom 4x2 executive presenter spritesheet with real-time reactive animation:
- * - Frame 0: Idle smile
- * - Frames 1, 2, 3: Conversational speech & hand gestures
- * - Frame 4 / 5: Points dynamically left or right toward the highlighted target control
- * - Frame 6: Forward click cue when executing an action
+ * Renders the custom 4x2 executive presenter spritesheet with calm, crisp pose transitions
+ * (instant snap with zero CSS sliding across frames):
+ * - Frame 0: Calm confident smile (Idle / Finale)
+ * - Frames 1, 2, 3: Measured natural speaking & explaining gestures
+ * - Frame 4 / 5: Steady Left/Right pointing toward active interactive targets
+ * - Frame 6: Click action cue
  * - Frame 7: Strategic insight raised-finger cue (Chapters 4 & 5)
  */
 export const PresenterAvatar: React.FC<PresenterAvatarProps> = ({
@@ -31,6 +33,7 @@ export const PresenterAvatar: React.FC<PresenterAvatarProps> = ({
   isMuted,
   pointerVisible,
   pointerClicking,
+  pointerMode = 'none',
   pointDirection,
   size = 'md',
   lang,
@@ -44,17 +47,17 @@ export const PresenterAvatar: React.FC<PresenterAvatarProps> = ({
     if (!isSpeaking || isMuted || pointerClicking) return;
     const interval = setInterval(() => {
       setSpeakTick((t) => (t + 1) % 24);
-    }, 185);
+    }, 460);
     return () => clearInterval(interval);
   }, [isSpeaking, isMuted, pointerClicking]);
 
   let frameIndex = 0;
   if (pointerClicking) {
-    frameIndex = 6; // Forward click cue
-  } else if (pointerVisible && pointDirection === 'left' && (!isSpeaking || speakTick % 4 < 2)) {
-    frameIndex = 4; // Point viewer LEFT
-  } else if (pointerVisible && pointDirection === 'right' && (!isSpeaking || speakTick % 4 < 2)) {
-    frameIndex = 5; // Point viewer RIGHT
+    frameIndex = 6; // Forward click action cue
+  } else if (pointerVisible && pointerMode === 'click' && pointDirection === 'left') {
+    frameIndex = 4; // Steady Point Left toward real click target
+  } else if (pointerVisible && pointerMode === 'click' && pointDirection === 'right') {
+    frameIndex = 5; // Steady Point Right toward real click target
   } else if (isSpeaking && !isMuted) {
     const seq = chapter >= 4 ? SPRITE_FRAMES_STRATEGIC : SPRITE_FRAMES_INTERACTIVE;
     frameIndex = seq[speakTick % seq.length];
@@ -78,16 +81,15 @@ export const PresenterAvatar: React.FC<PresenterAvatarProps> = ({
 
   return (
     <div
-      className={`relative shrink-0 rounded-2xl overflow-hidden border transition-all duration-300 ${sizeClasses} ${
+      className={`relative shrink-0 rounded-2xl overflow-hidden border transition-colors duration-300 ${sizeClasses} ${
         pointerClicking
-          ? 'border-amber-400 shadow-[0_0_20px_rgba(212,175,55,0.45)] scale-[1.03]'
+          ? 'border-amber-400 shadow-[0_0_20px_rgba(212,175,55,0.45)]'
           : activePulse
-            ? 'border-emerald-400/80 shadow-[0_0_16px_rgba(16,185,129,0.32)]'
+            ? 'border-emerald-400/80 shadow-[0_0_16px_rgba(16,185,129,0.30)]'
             : 'border-white/20 shadow-md'
       } bg-gradient-to-b from-slate-800 via-slate-900 to-[#0B0F17]`}
       aria-label={lang === 'ar' ? 'المستشار التفاعلي طارق باس' : 'Tariq Pass Executive Presenter'}
     >
-      {/* Preload probe for graceful fallback */}
       <img
         src={spriteUrl}
         alt=""
@@ -98,8 +100,10 @@ export const PresenterAvatar: React.FC<PresenterAvatarProps> = ({
       {!imgFailed ? (
         <div
           role="img"
+          data-testid="showcase-presenter-sprite"
+          data-frame={frameIndex}
           aria-label={lang === 'ar' ? 'المرشد التنفيذي التفاعلي' : 'Interactive Executive Guide'}
-          className="w-full h-full bg-no-repeat transition-[background-position] duration-75"
+          className="w-full h-full bg-no-repeat transition-none"
           style={{
             backgroundImage: `url("${spriteUrl}")`,
             backgroundSize: '400% 200%',
@@ -112,7 +116,6 @@ export const PresenterAvatar: React.FC<PresenterAvatarProps> = ({
         </div>
       )}
 
-      {/* Subtle live speech status dot */}
       <span
         aria-hidden="true"
         className={`absolute bottom-1.5 end-1.5 h-2.5 w-2.5 rounded-full ring-2 ring-slate-950 transition-colors ${

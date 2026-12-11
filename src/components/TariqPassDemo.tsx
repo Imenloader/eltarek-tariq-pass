@@ -3049,7 +3049,10 @@ export const TariqPassDemo: React.FC<TariqPassDemoProps> = ({
         >
           <div className="rounded-2xl border border-[#D4AF37]/50 bg-[#111726] p-5 space-y-4 overflow-hidden relative">
             <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#AE383C] via-[#16A3AF] to-[#D4AF37]" />
-            <div className="flex items-center justify-between border-b border-white/10 pb-3 pt-1">
+            <div
+              data-tour-id="tour-passport-price-badge"
+              className="flex items-center justify-between border-b border-white/10 pb-3 pt-1"
+            >
               <div>
                 <div className="text-[11px] font-mono text-[#D4AF37]">
                   EL TAREK · OFFICIAL DEAL PASSPORT
