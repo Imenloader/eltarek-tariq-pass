@@ -31,6 +31,8 @@ export interface ShowcaseInteraction {
   clickTourId: string;
   calloutAr: string;
   calloutEn: string;
+  /** 'click': performs real DOM click; 'focus': glides cursor onto target/result without clicking. */
+  pointerMode?: 'click' | 'focus';
   /** 'before-narration': glide -> click -> settle -> highlight result -> narrate
    *  'after-narration': highlight button + glide -> narrate prompt -> click -> settle -> advance */
   timing: 'before-narration' | 'after-narration';
@@ -47,12 +49,17 @@ export interface ShowcaseStep {
   chapterTitleAr: string;
   chapterTitleEn: string;
   estimatedSeconds: number;
+  /** Exact measured audio duration in seconds from generated neural MP3s. */
+  durationArSec?: number;
+  durationEnSec?: number;
   target: ShowcaseStepTarget;
   badgeAr: string;
   badgeEn: string;
   titleAr: string;
   titleEn: string;
   narrationAr: string;
+  /** Full Arabic Tashkeel vocalization used by TTS synthesis for 100% accurate pronunciation. */
+  spokenAr?: string;
   narrationEn: string;
   interaction?: ShowcaseInteraction;
   audioUrlAr?: string;

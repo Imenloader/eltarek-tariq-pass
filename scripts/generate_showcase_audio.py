@@ -168,12 +168,13 @@ async def main() -> None:
 
     for step in steps:
         step_id = step["id"]
+        ar_tts_text = step.get("spokenAr") or step["narrationAr"]
         tasks.append(
             synthesize_one(
                 semaphore=semaphore,
                 lang="ar",
                 step_id=step_id,
-                text=step["narrationAr"],
+                text=ar_tts_text,
                 voice=VOICE_AR,
                 rate="+2%",
                 out_path=OUT_DIR / "ar" / f"{step_id}.mp3",

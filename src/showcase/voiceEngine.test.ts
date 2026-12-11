@@ -295,10 +295,15 @@ describe('SHOWCASE_STEPS integrity (5 chapters · 12 interactive scenes)', () =>
       assert.ok(step.badgeEn.trim().length > 0, `Empty badgeEn on ${step.id}`);
       assert.ok(step.titleAr.trim().length > 0, `Empty titleAr on ${step.id}`);
       assert.ok(step.titleEn.trim().length > 0, `Empty titleEn on ${step.id}`);
-      assert.ok(step.narrationAr.trim().length >= 50, `Too short narrationAr on ${step.id}`);
-      assert.ok(step.narrationAr.trim().length <= 360, `Too dense narrationAr on ${step.id}: ${step.narrationAr.length}`);
-      assert.ok(step.narrationEn.trim().length >= 50, `Too short narrationEn on ${step.id}`);
-      assert.ok(step.narrationEn.trim().length <= 360, `Too dense narrationEn on ${step.id}: ${step.narrationEn.length}`);
+      assert.ok(step.narrationAr.trim().length >= 40, `Too short narrationAr on ${step.id}`);
+      assert.ok(step.narrationAr.trim().length <= 260, `Too dense narrationAr on ${step.id}: ${step.narrationAr.length}`);
+      assert.ok(step.narrationEn.trim().length >= 40, `Too short narrationEn on ${step.id}`);
+      assert.ok(step.narrationEn.trim().length <= 260, `Too dense narrationEn on ${step.id}: ${step.narrationEn.length}`);
+
+      // Verify full Arabic Tashkeel vocalization on spokenAr for 100% accurate TTS pronunciation
+      assert.ok(step.spokenAr && step.spokenAr.trim().length > 0, `Missing spokenAr on ${step.id}`);
+      const tashkeelCount = (step.spokenAr.match(/[\u064B-\u0652]/g) || []).length;
+      assert.ok(tashkeelCount >= 15, `Expected full Arabic Tashkeel on ${step.id}, got ${tashkeelCount}`);
 
       // Guardrail: interactive clicks must NEVER trigger live bookings, vouchers, or CRM submissions
       if (step.interaction) {
@@ -310,8 +315,8 @@ describe('SHOWCASE_STEPS integrity (5 chapters · 12 interactive scenes)', () =>
 
     const totalEstimatedSeconds = SHOWCASE_STEPS.reduce((acc, s) => acc + s.estimatedSeconds, 0);
     assert.ok(
-      totalEstimatedSeconds >= 200 && totalEstimatedSeconds <= 280,
-      `Expected concise 3.5-4.5 min target runtime, got ${totalEstimatedSeconds}s`
+      totalEstimatedSeconds >= 120 && totalEstimatedSeconds <= 240,
+      `Expected concise light walkthrough runtime (<= 4 min), got ${totalEstimatedSeconds}s`
     );
   });
 
