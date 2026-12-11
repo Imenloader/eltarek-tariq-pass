@@ -8,17 +8,24 @@ import React, {
   useState,
 } from 'react';
 import {
+  ShowcaseDemoMode,
   ShowcaseProviderProps,
+  ShowcaseStep,
   ShowcaseUiSnapshot,
   VoicePlaybackStatus,
 } from './types';
-import { SHOWCASE_LOCAL_STORAGE_KEY, SHOWCASE_STEPS } from './showcaseScript';
+import {
+  SHOWCASE_CHAPTERS,
+  SHOWCASE_LOCAL_STORAGE_KEY,
+  SHOWCASE_STEPS,
+} from './showcaseScript';
 import { createVoiceEngine, VoiceController } from './voiceEngine';
-import { HighlightRect, ShowcaseOverlay } from './ShowcaseOverlay';
+import { HighlightRect, PointerVisualState, ShowcaseOverlay } from './ShowcaseOverlay';
 
 export interface ShowcaseContextValue {
   isActive: boolean;
   isWelcomeOpen: boolean;
+  demoMode: ShowcaseDemoMode;
   startTour: (startIndex?: number) => void;
   stopTour: () => void;
   dismissWelcome: () => void;
@@ -26,6 +33,7 @@ export interface ShowcaseContextValue {
   prevStep: () => void;
   togglePlayPause: () => void;
   toggleMute: () => void;
+  toggleDemoMode: () => void;
   setSpeed: (rate: number) => void;
   goToStep: (index: number) => void;
   currentStepIndex: number;
@@ -36,6 +44,15 @@ export interface ShowcaseContextValue {
 }
 
 const ShowcaseContext = createContext<ShowcaseContextValue | null>(null);
+
+const HIDDEN_POINTER: PointerVisualState = {
+  visible: false,
+  x: 0,
+  y: 0,
+  clicking: false,
+  callout: '',
+  waitingForPresenter: false,
+};
 
 function safeReadSeenFlag(): boolean {
   try {
@@ -56,6 +73,12 @@ function safeMarkSeenFlag(): void {
   }
 }
 
+function isElementVisible(el: HTMLElement | null): el is HTMLElement {
+  if (!el) return false;
+  const rect = el.getBoundingClientRect();
+  return rect.width > 0 && rect.height > 0;
+}
+
 export const ShowcaseProvider: React.FC<ShowcaseProviderProps> = ({
   lang,
   themeMode,
@@ -66,12 +89,14 @@ export const ShowcaseProvider: React.FC<ShowcaseProviderProps> = ({
 }) => {
   const [isActive, setIsActive] = useState(false);
   const [isWelcomeOpen, setIsWelcomeOpen] = useState<boolean>(() => !safeReadSeenFlag());
+  const [demoMode, setDemoMode] = useState<ShowcaseDemoMode>('auto');
   const [currentStepIndex, setCurrentStepIndex] = useState(0);
   const [playbackStatus, setPlaybackStatus] = useState<VoicePlaybackStatus>('idle');
   const [isMuted, setIsMuted] = useState(false);
   const [playbackRate, setPlaybackRate] = useState<number>(1);
   const [activeSubtitle, setActiveSubtitle] = useState('');
   const [highlightRect, setHighlightRect] = useState<HighlightRect | null>(null);
+  const [pointerState, setPointerState] = useState<PointerVisualState>(HIDDEN_POINTER);
   const [viewportHeight, setViewportHeight] = useState<number>(() =>
     typeof window !== 'undefined' ? window.innerHeight : 800
   );
@@ -80,11 +105,14 @@ export const ShowcaseProvider: React.FC<ShowcaseProviderProps> = ({
   const savedSnapshotRef = useRef<ShowcaseUiSnapshot | null>(null);
   const autoAdvanceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const acquireCleanupRef = useRef<(() => void) | null>(null);
+  const choreographyCleanupsRef = useRef<Array<() => void>>([]);
+  const stepRunIdRef = useRef(0);
+
   const isActiveRef = useRef(isActive);
   const currentStepIndexRef = useRef(currentStepIndex);
   const langRef = useRef(lang);
+  const demoModeRef = useRef(demoMode);
 
-  // Keep latest callbacks in refs so effects never re-trigger unnecessarily
   const getUiSnapshotRef = useRef(getUiSnapshot);
   const applyTargetRef = useRef(applyTarget);
   const restoreSnapshotRef = useRef(restoreSnapshot);
@@ -95,6 +123,7 @@ export const ShowcaseProvider: React.FC<ShowcaseProviderProps> = ({
   isActiveRef.current = isActive;
   currentStepIndexRef.current = currentStepIndex;
   langRef.current = lang;
+  demoModeRef.current = demoMode;
 
   const getVoiceController = useCallback((): VoiceController => {
     if (!voiceRef.current) {
@@ -117,8 +146,39 @@ export const ShowcaseProvider: React.FC<ShowcaseProviderProps> = ({
     }
   }, []);
 
+  const clearChoreography = useCallback(() => {
+    stepRunIdRef.current += 1;
+    for (const fn of choreographyCleanupsRef.current) {
+      try {
+        fn();
+      } catch {
+        // ignore cleanup errors
+      }
+    }
+    choreographyCleanupsRef.current = [];
+    setPointerState(HIDDEN_POINTER);
+  }, []);
+
+  const addChoreographyTimer = useCallback((fn: () => void, ms: number) => {
+    const id = setTimeout(fn, ms);
+    choreographyCleanupsRef.current.push(() => clearTimeout(id));
+    return id;
+  }, []);
+
+  /**
+   * Locks Spotlight onto `[data-tour-id="<tourId>"]`, scrolls smoothly to center it,
+   * keeps rect updated across scroll/resize/animations, and optionally syncs the animated pointer.
+   */
   const acquireTargetElement = useCallback(
-    (tourId: string) => {
+    (
+      tourId: string,
+      options?: {
+        followPointer?: boolean;
+        callout?: string;
+        waitingForPresenter?: boolean;
+        onFound?: (el: HTMLElement) => void;
+      }
+    ) => {
       clearTargetAcquisition();
       setHighlightRect(null);
 
@@ -132,8 +192,11 @@ export const ShowcaseProvider: React.FC<ShowcaseProviderProps> = ({
       let resizeObserver: ResizeObserver | null = null;
       let rafId: number | null = null;
       let deadlineTimer: ReturnType<typeof setTimeout> | null = null;
+      let settleT1: ReturnType<typeof setTimeout> | null = null;
+      let settleT2: ReturnType<typeof setTimeout> | null = null;
       let activeEl: HTMLElement | null = null;
       let hasScrolledToEl = false;
+      let notifiedFound = false;
 
       const measure = () => {
         if (disposed || !activeEl) return;
@@ -145,6 +208,16 @@ export const ShowcaseProvider: React.FC<ShowcaseProviderProps> = ({
             width: rect.width,
             height: rect.height,
           });
+          if (options?.followPointer) {
+            setPointerState((prev) => ({
+              ...prev,
+              visible: true,
+              x: Math.round(rect.left + rect.width * 0.5),
+              y: Math.round(rect.top + rect.height * 0.5),
+              callout: options.callout || prev.callout,
+              waitingForPresenter: Boolean(options.waitingForPresenter),
+            }));
+          }
         }
         setViewportHeight(window.innerHeight);
       };
@@ -180,9 +253,8 @@ export const ShowcaseProvider: React.FC<ShowcaseProviderProps> = ({
         }
 
         measure();
-        // Re-measure after smooth scroll settles
-        setTimeout(measure, 350);
-        setTimeout(measure, 750);
+        settleT1 = setTimeout(measure, 320);
+        settleT2 = setTimeout(measure, 680);
 
         window.addEventListener('scroll', scheduleMeasure, { passive: true, capture: true });
         window.addEventListener('resize', scheduleMeasure, { passive: true });
@@ -191,11 +263,16 @@ export const ShowcaseProvider: React.FC<ShowcaseProviderProps> = ({
           resizeObserver = new ResizeObserver(scheduleMeasure);
           resizeObserver.observe(el);
         }
+
+        if (!notifiedFound) {
+          notifiedFound = true;
+          options?.onFound?.(el);
+        }
       };
 
       const tryFind = (): boolean => {
         const found = document.querySelector<HTMLElement>(selector);
-        if (found) {
+        if (found && isElementVisible(found)) {
           bindElement(found);
           return true;
         }
@@ -211,11 +288,11 @@ export const ShowcaseProvider: React.FC<ShowcaseProviderProps> = ({
             childList: true,
             subtree: true,
             attributes: true,
-            attributeFilter: ['data-tour-id'],
+            attributeFilter: ['data-tour-id', 'class'],
           });
         }
 
-        const pollUntil = Date.now() + 2500;
+        const pollUntil = Date.now() + 2600;
         const pollTick = () => {
           if (disposed || activeEl) return;
           if (tryFind()) return;
@@ -230,7 +307,7 @@ export const ShowcaseProvider: React.FC<ShowcaseProviderProps> = ({
             observer.disconnect();
             observer = null;
           }
-        }, 2500);
+        }, 2600);
       }
 
       acquireCleanupRef.current = () => {
@@ -239,11 +316,118 @@ export const ShowcaseProvider: React.FC<ShowcaseProviderProps> = ({
         if (resizeObserver) resizeObserver.disconnect();
         if (rafId !== null) cancelAnimationFrame(rafId);
         if (deadlineTimer) clearTimeout(deadlineTimer);
+        if (settleT1) clearTimeout(settleT1);
+        if (settleT2) clearTimeout(settleT2);
         window.removeEventListener('scroll', scheduleMeasure, true);
         window.removeEventListener('resize', scheduleMeasure);
       };
     },
     [clearTargetAcquisition]
+  );
+
+  /**
+   * Waits briefly for a visible DOM element matching `[data-tour-id="..."]`
+   * (supporting lazy-loaded tabs). Calls `onResolved(el | null)` once settled.
+   */
+  const waitForVisibleElement = useCallback(
+    (tourId: string, timeoutMs: number, myRunId: number, onResolved: (el: HTMLElement | null) => void) => {
+      if (typeof document === 'undefined') {
+        onResolved(null);
+        return;
+      }
+
+      const selector = `[data-tour-id="${tourId}"]`;
+      const immediate = document.querySelector<HTMLElement>(selector);
+      if (isElementVisible(immediate)) {
+        onResolved(immediate);
+        return;
+      }
+
+      let finished = false;
+      let observer: MutationObserver | null = null;
+      let rafId: number | null = null;
+      let timerId: ReturnType<typeof setTimeout> | null = null;
+
+      const cleanup = () => {
+        finished = true;
+        if (observer) observer.disconnect();
+        if (rafId !== null) cancelAnimationFrame(rafId);
+        if (timerId !== null) clearTimeout(timerId);
+      };
+      choreographyCleanupsRef.current.push(cleanup);
+
+      const check = () => {
+        if (finished || stepRunIdRef.current !== myRunId) return;
+        const candidate = document.querySelector<HTMLElement>(selector);
+        if (isElementVisible(candidate)) {
+          cleanup();
+          onResolved(candidate);
+        }
+      };
+
+      if (typeof MutationObserver !== 'undefined') {
+        observer = new MutationObserver(check);
+        observer.observe(document.body, {
+          childList: true,
+          subtree: true,
+          attributes: true,
+          attributeFilter: ['data-tour-id'],
+        });
+      }
+
+      const tick = () => {
+        if (finished || stepRunIdRef.current !== myRunId) return;
+        check();
+        if (!finished) rafId = requestAnimationFrame(tick);
+      };
+      rafId = requestAnimationFrame(tick);
+
+      timerId = setTimeout(() => {
+        if (finished || stepRunIdRef.current !== myRunId) return;
+        cleanup();
+        onResolved(null);
+      }, timeoutMs);
+    },
+    []
+  );
+
+  const speakCurrentStep = useCallback(
+    (
+      step: ShowcaseStep,
+      clampedIndex: number,
+      activeLang: 'ar' | 'en',
+      myRunId: number,
+      onNarrationFinished?: () => void
+    ) => {
+      if (!isActiveRef.current || stepRunIdRef.current !== myRunId) return;
+      const controller = getVoiceController();
+      void controller.speakStep(step, activeLang, {
+        onStatusChange: (status) => {
+          if (stepRunIdRef.current !== myRunId) return;
+          setPlaybackStatus(status);
+        },
+        onChunkChange: (chunkText) => {
+          if (stepRunIdRef.current !== myRunId) return;
+          setActiveSubtitle(chunkText);
+        },
+        onComplete: () => {
+          if (!isActiveRef.current || stepRunIdRef.current !== myRunId) return;
+          if (onNarrationFinished) {
+            onNarrationFinished();
+            return;
+          }
+          if (clampedIndex < SHOWCASE_STEPS.length - 1) {
+            clearAutoAdvance();
+            autoAdvanceTimerRef.current = setTimeout(() => {
+              if (isActiveRef.current && stepRunIdRef.current === myRunId) {
+                runStepRef.current(clampedIndex + 1, langRef.current);
+              }
+            }, 750);
+          }
+        },
+      });
+    },
+    [clearAutoAdvance, getVoiceController]
   );
 
   const runStep = useCallback(
@@ -252,47 +436,222 @@ export const ShowcaseProvider: React.FC<ShowcaseProviderProps> = ({
       const step = SHOWCASE_STEPS[clamped];
 
       clearAutoAdvance();
+      clearTargetAcquisition();
+      clearChoreography();
+      voiceRef.current?.stop();
+
+      const myRunId = ++stepRunIdRef.current;
+      const mode = demoModeRef.current;
+
       setCurrentStepIndex(clamped);
       currentStepIndexRef.current = clamped;
       setActiveSubtitle(activeLang === 'ar' ? step.narrationAr : step.narrationEn);
 
-      // Apply UI target & acquire highlight element
-      applyTargetRef.current(step.target);
-      acquireTargetElement(step.target.tourId);
+      const interaction = step.interaction;
 
-      // Trigger voice narration synchronously so browser gesture policy is honored
-      const controller = getVoiceController();
-      void controller.speakStep(step, activeLang, {
-        onStatusChange: (status) => {
-          setPlaybackStatus(status);
-        },
-        onChunkChange: (chunkText) => {
-          setActiveSubtitle(chunkText);
-        },
-        onComplete: () => {
-          if (!isActiveRef.current) return;
-          if (clamped < SHOWCASE_STEPS.length - 1) {
-            clearAutoAdvance();
-            autoAdvanceTimerRef.current = setTimeout(() => {
-              if (isActiveRef.current) {
-                runStep(clamped + 1, langRef.current);
-              }
-            }, 900);
+      // Case A: Scene without click interaction -> apply target, spotlight & narrate cleanly.
+      if (!interaction) {
+        applyTargetRef.current(step.target);
+        acquireTargetElement(step.target.tourId);
+        speakCurrentStep(step, clamped, activeLang, myRunId);
+        return;
+      }
+
+      const callout = activeLang === 'ar' ? interaction.calloutAr : interaction.calloutEn;
+      const glideMs = interaction.glideMs ?? 650;
+      const settleMs = interaction.settleMs ?? 650;
+
+      // Case B: 'after-narration' -> spotlight the real control, glide cursor onto it,
+      // narrate short instruction ("اضغط هنا"), then click & reveal the result in next scene!
+      if (interaction.timing === 'after-narration') {
+        applyTargetRef.current(step.target);
+
+        let clickedTargetEl: HTMLElement | null = null;
+        let waitingListenerCleanup: (() => void) | null = null;
+
+        acquireTargetElement(interaction.clickTourId, {
+          followPointer: true,
+          callout,
+          waitingForPresenter: mode === 'presenter',
+          onFound: (el) => {
+            clickedTargetEl = el;
+          },
+        });
+
+        speakCurrentStep(step, clamped, activeLang, myRunId, () => {
+          if (stepRunIdRef.current !== myRunId || !isActiveRef.current) return;
+
+          const liveEl =
+            clickedTargetEl ||
+            (typeof document !== 'undefined'
+              ? document.querySelector<HTMLElement>(`[data-tour-id="${interaction.clickTourId}"]`)
+              : null);
+
+          if (demoModeRef.current === 'presenter' && isElementVisible(liveEl)) {
+            const promptCallout =
+              activeLang === 'ar' ? `انقر الآن · ${callout}` : `Click Now · ${callout}`;
+            setPointerState((prev) => ({
+              ...prev,
+              waitingForPresenter: true,
+              callout: promptCallout,
+            }));
+
+            const onPresenterClick = () => {
+              waitingListenerCleanup?.();
+              if (stepRunIdRef.current !== myRunId || !isActiveRef.current) return;
+              setPointerState((prev) => ({ ...prev, clicking: true, waitingForPresenter: false }));
+              addChoreographyTimer(() => {
+                if (stepRunIdRef.current !== myRunId || !isActiveRef.current) return;
+                setPointerState(HIDDEN_POINTER);
+                if (clamped < SHOWCASE_STEPS.length - 1) {
+                  runStepRef.current(clamped + 1, langRef.current);
+                }
+              }, Math.min(450, settleMs));
+            };
+
+            liveEl.addEventListener('click', onPresenterClick, { once: true });
+            waitingListenerCleanup = () =>
+              liveEl.removeEventListener('click', onPresenterClick);
+            choreographyCleanupsRef.current.push(waitingListenerCleanup);
+            return;
           }
-        },
+
+          // Auto Demo Mode: visible click ripple + genuine DOM click + brief settle
+          setPointerState((prev) => ({ ...prev, clicking: true }));
+          if (isElementVisible(liveEl)) {
+            try {
+              liveEl.click();
+            } catch {
+              // ignore click error; next step target also ensures state consistency
+            }
+          }
+
+          addChoreographyTimer(() => {
+            if (stepRunIdRef.current !== myRunId || !isActiveRef.current) return;
+            setPointerState(HIDDEN_POINTER);
+            if (clamped < SHOWCASE_STEPS.length - 1) {
+              runStepRef.current(clamped + 1, langRef.current);
+            }
+          }, settleMs);
+        });
+        return;
+      }
+
+      // Case C: 'before-narration' -> glide to control (or navigate first if click target is inside
+      // another tab like Mall of Arabia in Maps), click it, settle onto resulting UI, then narrate.
+      const triggerResultAndNarrate = () => {
+        if (stepRunIdRef.current !== myRunId || !isActiveRef.current) return;
+        applyTargetRef.current(step.target);
+        setPointerState(HIDDEN_POINTER);
+        acquireTargetElement(interaction.resultTourId || step.target.tourId);
+        speakCurrentStep(step, clamped, activeLang, myRunId);
+      };
+
+      const performGlideAndClick = (el: HTMLElement) => {
+        if (stepRunIdRef.current !== myRunId || !isActiveRef.current) return;
+
+        // Avoid accidentally toggling Management Mode OFF if already enabled
+        const skipClick =
+          interaction.clickTourId === 'tour-nav-management' &&
+          getUiSnapshotRef.current().managementMode;
+
+        if (skipClick) {
+          triggerResultAndNarrate();
+          return;
+        }
+
+        acquireTargetElement(interaction.clickTourId, {
+          followPointer: true,
+          callout,
+          waitingForPresenter: mode === 'presenter',
+        });
+
+        if (mode === 'presenter') {
+          setActiveSubtitle(
+            activeLang === 'ar'
+              ? `اضغط على «${callout}» للانتقال ثم عرض النتيجة.`
+              : `Click "${callout}" to perform this step live.`
+          );
+          const onPresenterClick = () => {
+            if (stepRunIdRef.current !== myRunId || !isActiveRef.current) return;
+            setPointerState((prev) => ({ ...prev, clicking: true, waitingForPresenter: false }));
+            addChoreographyTimer(triggerResultAndNarrate, settleMs);
+          };
+          el.addEventListener('click', onPresenterClick, { once: true });
+          choreographyCleanupsRef.current.push(() =>
+            el.removeEventListener('click', onPresenterClick)
+          );
+          return;
+        }
+
+        // Auto mode: glide -> click ripple -> real click -> settle -> narrate
+        addChoreographyTimer(() => {
+          if (stepRunIdRef.current !== myRunId || !isActiveRef.current) return;
+          setPointerState((prev) => ({ ...prev, clicking: true }));
+          try {
+            el.click();
+          } catch {
+            // fallback to applyTarget below
+          }
+          addChoreographyTimer(triggerResultAndNarrate, settleMs);
+        }, glideMs);
+      };
+
+      // Check if the click control is already visible on the current screen (e.g. Stepper 2/3, Top Nav)
+      const immediateEl =
+        typeof document !== 'undefined'
+          ? document.querySelector<HTMLElement>(`[data-tour-id="${interaction.clickTourId}"]`)
+          : null;
+
+      if (isElementVisible(immediateEl)) {
+        performGlideAndClick(immediateEl);
+        return;
+      }
+
+      // Otherwise apply target first (e.g. lazy Maps tab or mobile viewport where desktop nav is hidden),
+      // then wait briefly to see if click target mounts inside the target tab (like BR-12 Mall of Arabia).
+      applyTargetRef.current(step.target);
+
+      const isTopNavTarget = interaction.clickTourId.startsWith('tour-nav-');
+      if (isTopNavTarget) {
+        // Hidden on mobile (<1024px) or not yet mounted -> go straight to result & narrate
+        acquireTargetElement(interaction.resultTourId || step.target.tourId);
+        speakCurrentStep(step, clamped, activeLang, myRunId);
+        return;
+      }
+
+      waitForVisibleElement(interaction.clickTourId, 2400, myRunId, (mountedEl) => {
+        if (mountedEl) {
+          performGlideAndClick(mountedEl);
+        } else {
+          triggerResultAndNarrate();
+        }
       });
     },
-    [acquireTargetElement, clearAutoAdvance, getVoiceController]
+    [
+      acquireTargetElement,
+      addChoreographyTimer,
+      clearAutoAdvance,
+      clearChoreography,
+      clearTargetAcquisition,
+      speakCurrentStep,
+      waitForVisibleElement,
+    ]
   );
+
+  const runStepRef = useRef(runStep);
+  runStepRef.current = runStep;
 
   const stopTour = useCallback(() => {
     clearAutoAdvance();
     clearTargetAcquisition();
+    clearChoreography();
     voiceRef.current?.stop();
     setIsActive(false);
     isActiveRef.current = false;
     setPlaybackStatus('idle');
     setHighlightRect(null);
+    setPointerState(HIDDEN_POINTER);
     setActiveSubtitle('');
 
     if (savedSnapshotRef.current) {
@@ -300,7 +659,7 @@ export const ShowcaseProvider: React.FC<ShowcaseProviderProps> = ({
       savedSnapshotRef.current = null;
       restoreSnapshotRef.current(snapshot);
     }
-  }, [clearAutoAdvance, clearTargetAcquisition]);
+  }, [clearAutoAdvance, clearChoreography, clearTargetAcquisition]);
 
   const dismissWelcome = useCallback(() => {
     safeMarkSeenFlag();
@@ -360,7 +719,6 @@ export const ShowcaseProvider: React.FC<ShowcaseProviderProps> = ({
       controller.resume();
       setPlaybackStatus('speaking');
     } else {
-      // Ended or idle -> replay current step
       runStep(currentStepIndexRef.current, langRef.current);
     }
   }, [clearAutoAdvance, getVoiceController, playbackStatus, runStep]);
@@ -370,11 +728,19 @@ export const ShowcaseProvider: React.FC<ShowcaseProviderProps> = ({
     setIsMuted(nextMuted);
     const controller = getVoiceController();
     controller.setMuted(nextMuted);
-    // Restart current station cleanly so mute/unmute takes immediate effect on Web Speech
     if (isActiveRef.current) {
       runStep(currentStepIndexRef.current, langRef.current);
     }
   }, [getVoiceController, isMuted, runStep]);
+
+  const toggleDemoMode = useCallback(() => {
+    const nextMode: ShowcaseDemoMode = demoModeRef.current === 'auto' ? 'presenter' : 'auto';
+    demoModeRef.current = nextMode;
+    setDemoMode(nextMode);
+    if (isActiveRef.current) {
+      runStep(currentStepIndexRef.current, langRef.current);
+    }
+  }, [runStep]);
 
   const setSpeed = useCallback(
     (rate: number) => {
@@ -393,7 +759,7 @@ export const ShowcaseProvider: React.FC<ShowcaseProviderProps> = ({
     setSpeed(playbackRate === 1 ? 1.2 : 1);
   }, [playbackRate, setSpeed]);
 
-  // Re-narrate active station if the user switches language mid-tour
+  // Re-narrate active scene if user switches AR/EN mid-tour
   const prevLangRef = useRef(lang);
   useEffect(() => {
     if (prevLangRef.current !== lang) {
@@ -430,6 +796,7 @@ export const ShowcaseProvider: React.FC<ShowcaseProviderProps> = ({
     return () => {
       clearAutoAdvance();
       clearTargetAcquisition();
+      clearChoreography();
       voiceRef.current?.destroy();
       voiceRef.current = null;
       if (isActiveRef.current && savedSnapshotRef.current) {
@@ -438,12 +805,13 @@ export const ShowcaseProvider: React.FC<ShowcaseProviderProps> = ({
         restoreSnapshotRef.current(snapshot);
       }
     };
-  }, [clearAutoAdvance, clearTargetAcquisition]);
+  }, [clearAutoAdvance, clearChoreography, clearTargetAcquisition]);
 
   const contextValue = useMemo<ShowcaseContextValue>(
     () => ({
       isActive,
       isWelcomeOpen,
+      demoMode,
       startTour,
       stopTour,
       dismissWelcome,
@@ -451,6 +819,7 @@ export const ShowcaseProvider: React.FC<ShowcaseProviderProps> = ({
       prevStep,
       togglePlayPause,
       toggleMute,
+      toggleDemoMode,
       setSpeed,
       goToStep,
       currentStepIndex,
@@ -462,6 +831,7 @@ export const ShowcaseProvider: React.FC<ShowcaseProviderProps> = ({
     [
       isActive,
       isWelcomeOpen,
+      demoMode,
       startTour,
       stopTour,
       dismissWelcome,
@@ -469,6 +839,7 @@ export const ShowcaseProvider: React.FC<ShowcaseProviderProps> = ({
       prevStep,
       togglePlayPause,
       toggleMute,
+      toggleDemoMode,
       setSpeed,
       goToStep,
       currentStepIndex,
@@ -488,6 +859,9 @@ export const ShowcaseProvider: React.FC<ShowcaseProviderProps> = ({
         themeMode={themeMode}
         isActive={isActive}
         isWelcomeOpen={isWelcomeOpen}
+        demoMode={demoMode}
+        chapters={SHOWCASE_CHAPTERS}
+        steps={SHOWCASE_STEPS}
         currentStep={currentStep}
         currentStepIndex={currentStepIndex}
         totalSteps={SHOWCASE_STEPS.length}
@@ -496,6 +870,7 @@ export const ShowcaseProvider: React.FC<ShowcaseProviderProps> = ({
         playbackRate={playbackRate}
         activeSubtitle={activeSubtitle}
         highlightRect={highlightRect}
+        pointerState={pointerState}
         viewportHeight={viewportHeight}
         onStartTour={() => startTour(0)}
         onDismissWelcome={dismissWelcome}
@@ -505,6 +880,7 @@ export const ShowcaseProvider: React.FC<ShowcaseProviderProps> = ({
         onGoToStep={goToStep}
         onTogglePlayPause={togglePlayPause}
         onToggleMute={toggleMute}
+        onToggleDemoMode={toggleDemoMode}
         onToggleSpeed={handleToggleSpeed}
       />
     </ShowcaseContext.Provider>

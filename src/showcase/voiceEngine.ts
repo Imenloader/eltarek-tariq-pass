@@ -589,6 +589,7 @@ export function resolveStepAudioUrl(step: ShowcaseStep, lang: 'ar' | 'en'): stri
 export class AudioFileVoiceAdapter implements VoiceAdapter {
   readonly name = 'audio-file';
   private audio: HTMLAudioElement | null = null;
+  private sharedAudio: HTMLAudioElement | null = null;
   private captionRunner = new TimedCaptionRunner();
   private muted = false;
   private rateMultiplier = 1;
@@ -602,7 +603,14 @@ export class AudioFileVoiceAdapter implements VoiceAdapter {
         if (typeof Audio === 'undefined') {
           throw new Error('HTMLAudioElement is not available in this environment.');
         }
-        return new Audio(url);
+        // Reuse a single persistent HTMLAudioElement so browser autoplay unlock
+        // stays valid across asynchronous cursor glides & clicks between chapters.
+        if (!this.sharedAudio) {
+          this.sharedAudio = new Audio(url);
+        } else {
+          this.sharedAudio.src = url;
+        }
+        return this.sharedAudio;
       });
   }
 
@@ -708,6 +716,16 @@ export class AudioFileVoiceAdapter implements VoiceAdapter {
 
   destroy(): void {
     this.stop();
+    if (this.sharedAudio) {
+      try {
+        this.sharedAudio.pause();
+        this.sharedAudio.removeAttribute('src');
+        this.sharedAudio.load();
+      } catch {
+        // ignore
+      }
+      this.sharedAudio = null;
+    }
   }
 }
 

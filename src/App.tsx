@@ -242,9 +242,13 @@ export default function App() {
   const [nexusSubTab, setNexusSubTab] = useState<TourNexusSubTab | undefined>(undefined);
   const [tourDemoStep, setTourDemoStep] = useState<1 | 2 | 3 | null>(null);
   const [tourComparatorOpen, setTourComparatorOpen] = useState<boolean | null>(null);
+  const [tourDemoBrandFilter, setTourDemoBrandFilter] = useState<string | null>(null);
+  const [tourDemoSelectedVehicleId, setTourDemoSelectedVehicleId] = useState<string | null>(null);
   const [tourRestoreTick, setTourRestoreTick] = useState<number>(0);
   const demoStepRef = useRef<1 | 2 | 3>(1);
   const demoComparatorRef = useRef<boolean>(false);
+  const demoBrandFilterRef = useRef<string>('ALL');
+  const demoSelectedVehicleRef = useRef<string>('dfsk-e5-2027');
 
   // Modernized Command Palette & Website Comparison Modal State
   const [modalOpen, setModalOpen] = useState<boolean>(false);
@@ -506,6 +510,8 @@ export default function App() {
     if (tourRestoreTick === 0) return;
     setTourDemoStep(null);
     setTourComparatorOpen(null);
+    setTourDemoBrandFilter(null);
+    setTourDemoSelectedVehicleId(null);
   }, [tourRestoreTick]);
 
   useEffect(() => {
@@ -863,6 +869,8 @@ export default function App() {
     strategySubTab,
     demoStep: demoStepRef.current,
     demoComparatorOpen: demoComparatorRef.current,
+    demoBrandFilter: demoBrandFilterRef.current,
+    demoSelectedVehicleId: demoSelectedVehicleRef.current,
   });
 
   const applyShowcaseTarget = (target: ShowcaseStepTarget) => {
@@ -871,6 +879,10 @@ export default function App() {
     if (target.nexusSubTab) setNexusSubTab(target.nexusSubTab);
     setTourDemoStep(target.tab === 'demo' ? target.demoStep ?? null : null);
     setTourComparatorOpen(target.tab === 'demo' ? target.demoComparatorOpen ?? null : null);
+    setTourDemoBrandFilter(target.tab === 'demo' ? target.demoBrandFilter ?? null : null);
+    setTourDemoSelectedVehicleId(
+      target.tab === 'demo' ? target.demoSelectedVehicleId ?? null : null
+    );
     setActiveTab(target.tab);
   };
 
@@ -881,6 +893,8 @@ export default function App() {
     setActiveTab(snapshot.activeTab);
     setTourDemoStep(snapshot.demoStep);
     setTourComparatorOpen(snapshot.demoComparatorOpen);
+    setTourDemoBrandFilter(snapshot.demoBrandFilter ?? 'ALL');
+    setTourDemoSelectedVehicleId(snapshot.demoSelectedVehicleId ?? null);
     setTourRestoreTick((t) => t + 1);
   };
 
@@ -944,6 +958,7 @@ export default function App() {
                   <button
                     key={item.id}
                     type="button"
+                    data-tour-id={`tour-nav-${item.id}`}
                     onClick={() => setActiveTab(item.id)}
                     aria-current={isActive ? 'page' : undefined}
                     className={`py-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer border-b-2 ${
@@ -981,6 +996,7 @@ export default function App() {
               {/* Customer Experience vs. Management ROI Mode Toggle */}
               <button
                 type="button"
+                data-tour-id="tour-nav-management"
                 onClick={handleToggleManagementMode}
                 aria-label={
                   isAr ? 'التبديل بين واجهة العميل ومنظور الإدارة' : 'Toggle Management ROI View'
@@ -1105,11 +1121,19 @@ export default function App() {
               lang={lang}
               tourStepOverride={tourDemoStep}
               tourComparatorOverride={tourComparatorOpen}
+              tourBrandFilterOverride={tourDemoBrandFilter}
+              tourSelectedVehicleOverride={tourDemoSelectedVehicleId}
               onActiveStepChange={(s) => {
                 demoStepRef.current = s;
               }}
               onComparatorOpenChange={(o) => {
                 demoComparatorRef.current = o;
+              }}
+              onBrandFilterChange={(f) => {
+                demoBrandFilterRef.current = f;
+              }}
+              onSelectedVehicleChange={(id) => {
+                demoSelectedVehicleRef.current = id;
               }}
               managementMode={managementMode}
               vehiclesCatalog={vehiclesCatalog}

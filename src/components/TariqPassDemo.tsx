@@ -60,9 +60,15 @@ interface TariqPassDemoProps {
   tourStepOverride?: 1 | 2 | 3 | null;
   /** Showcase tour: force the comparator open/closed. null/undefined = user-controlled. */
   tourComparatorOverride?: boolean | null;
+  /** Showcase tour: force brand filter. null/undefined = user-controlled. */
+  tourBrandFilterOverride?: string | null;
+  /** Showcase tour: force selected vehicle id. null/undefined = user-controlled. */
+  tourSelectedVehicleOverride?: string | null;
   /** Optional state mirrors so the Showcase can snapshot the user's pre-tour view. */
   onActiveStepChange?: (step: 1 | 2 | 3) => void;
   onComparatorOpenChange?: (open: boolean) => void;
+  onBrandFilterChange?: (filter: string) => void;
+  onSelectedVehicleChange?: (vehicleId: string) => void;
 }
 
 export const VEHICLE_STUDIO_IMAGES: Record<string, string> = {
@@ -195,8 +201,12 @@ export const TariqPassDemo: React.FC<TariqPassDemoProps> = ({
   onLogLostDemand,
   tourStepOverride = null,
   tourComparatorOverride = null,
+  tourBrandFilterOverride = null,
+  tourSelectedVehicleOverride = null,
   onActiveStepChange,
   onComparatorOpenChange,
+  onBrandFilterChange,
+  onSelectedVehicleChange,
 }) => {
   const isAr = lang === 'ar';
   const catalog =
@@ -268,6 +278,19 @@ export const TariqPassDemo: React.FC<TariqPassDemoProps> = ({
     }
   }, [tourComparatorOverride]);
 
+  useEffect(() => {
+    if (tourBrandFilterOverride) {
+      setBrandFilter(tourBrandFilterOverride);
+      setLifestyleFilter('ALL');
+    }
+  }, [tourBrandFilterOverride]);
+
+  useEffect(() => {
+    if (tourSelectedVehicleOverride) {
+      setSelectedVehicleId(tourSelectedVehicleOverride);
+    }
+  }, [tourSelectedVehicleOverride]);
+
   // Report live UI state upward so the Showcase can snapshot/restore it accurately.
   useEffect(() => {
     onActiveStepChange?.(activeStep);
@@ -276,6 +299,14 @@ export const TariqPassDemo: React.FC<TariqPassDemoProps> = ({
   useEffect(() => {
     onComparatorOpenChange?.(showComparator);
   }, [showComparator, onComparatorOpenChange]);
+
+  useEffect(() => {
+    onBrandFilterChange?.(brandFilter);
+  }, [brandFilter, onBrandFilterChange]);
+
+  useEffect(() => {
+    onSelectedVehicleChange?.(selectedVehicleId);
+  }, [selectedVehicleId, onSelectedVehicleChange]);
 
   useEffect(() => {
     if (externalSelectedVehicleId) {
@@ -1573,6 +1604,7 @@ export const TariqPassDemo: React.FC<TariqPassDemoProps> = ({
             <button
               key={s.step}
               type="button"
+              data-tour-id={`tour-stepper-${s.step}`}
               onClick={() => {
                 setActiveStep(s.step);
                 if (s.step === 1 || s.step === 2) {
@@ -1667,6 +1699,7 @@ export const TariqPassDemo: React.FC<TariqPassDemoProps> = ({
                     <button
                       key={tab.id}
                       type="button"
+                      data-tour-id={`tour-filter-${tab.id.toLowerCase()}`}
                       onClick={() => setBrandFilter(tab.id)}
                       className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer whitespace-nowrap shrink-0 ${
                         brandFilter === tab.id
@@ -1829,7 +1862,7 @@ export const TariqPassDemo: React.FC<TariqPassDemoProps> = ({
               </div>
 
               {/* Vehicle Product Grid — Leads with Studio Photography, Live Monthly Installment & Instant Compare */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div data-tour-id="tour-catalog-grid" className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 {filteredCatalog.length === 0 && (
                   <div
                     role="status"
@@ -2038,6 +2071,7 @@ export const TariqPassDemo: React.FC<TariqPassDemoProps> = ({
                           <div className="grid grid-cols-2 gap-2">
                             <button
                               type="button"
+                              data-tour-id={`tour-btn-compare-${v.id}`}
                               onClick={(e) => {
                                 e.stopPropagation();
                                 handleInstantCompareVehicle(v.id);
@@ -2050,6 +2084,7 @@ export const TariqPassDemo: React.FC<TariqPassDemoProps> = ({
 
                             <button
                               type="button"
+                              data-tour-id={`tour-btn-select-${v.id}`}
                               onClick={(e) => {
                                 e.stopPropagation();
                                 setSelectedVehicleId(v.id);
@@ -2860,7 +2895,10 @@ export const TariqPassDemo: React.FC<TariqPassDemoProps> = ({
               </div>
 
               {/* 24-Point Digital Pre-Delivery Inspection (PDI) Checklist with Quick Actions & Progress Bar */}
-              <div className="p-4 rounded-xl bg-[#0B0F17] border border-white/10 space-y-3">
+              <div
+                data-tour-id="tour-pdi-preview"
+                className="p-4 rounded-xl bg-[#0B0F17] border border-white/10 space-y-3"
+              >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <span className="text-xs font-bold text-white">
@@ -3005,6 +3043,7 @@ export const TariqPassDemo: React.FC<TariqPassDemoProps> = ({
         {/* RIGHT COLUMN: CONTIGUOUS PURCHASE & DEAL PASSPORT MODULE (4 Cols) */}
         <aside
           id="deal-passport-print-area"
+          data-tour-id="tour-passport-card"
           aria-label={isAr ? 'جواز الصفقة الرسمي' : 'Official Deal Passport'}
           className="lg:col-span-4 lg:sticky lg:top-20 space-y-4"
         >
