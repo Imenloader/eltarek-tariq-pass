@@ -11,11 +11,7 @@ import {
   splitTextIntoSpeechChunks,
   WebSpeechVoiceAdapter,
 } from './voiceEngine';
-import {
-  SHOWCASE_CHAPTERS,
-  SHOWCASE_LOCAL_STORAGE_KEY,
-  SHOWCASE_STEPS,
-} from './showcaseScript';
+import { SHOWCASE_LOCAL_STORAGE_KEY, SHOWCASE_STEPS } from './showcaseScript';
 import { ShowcaseStep, VoicePlaybackStatus } from './types';
 
 function createMockAudioElement() {
@@ -54,21 +50,21 @@ describe('splitTextIntoSpeechChunks', () => {
   });
 
   it('splits long Arabic narration cleanly along punctuation without exceeding maxChars', () => {
-    const sampleAr = SHOWCASE_STEPS[4].narrationAr;
-    const chunks = splitTextIntoSpeechChunks(sampleAr, 110);
+    const sampleAr = SHOWCASE_STEPS[0].narrationAr;
+    const chunks = splitTextIntoSpeechChunks(sampleAr, 165);
     assert.ok(chunks.length >= 2, 'Expected Arabic narration to split into multiple chunks');
     for (const chunk of chunks) {
-      assert.ok(chunk.length <= 110, `Chunk exceeded 110 chars: ${chunk.length}`);
+      assert.ok(chunk.length <= 165, `Chunk exceeded 165 chars: ${chunk.length}`);
       assert.ok(chunk.trim().length > 0);
     }
   });
 
   it('splits long English narration cleanly along punctuation without exceeding maxChars', () => {
     const sampleEn = SHOWCASE_STEPS[4].narrationEn;
-    const chunks = splitTextIntoSpeechChunks(sampleEn, 110);
+    const chunks = splitTextIntoSpeechChunks(sampleEn, 165);
     assert.ok(chunks.length >= 2, 'Expected English narration to split into multiple chunks');
     for (const chunk of chunks) {
-      assert.ok(chunk.length <= 110, `Chunk exceeded 110 chars: ${chunk.length}`);
+      assert.ok(chunk.length <= 165, `Chunk exceeded 165 chars: ${chunk.length}`);
     }
   });
 });
@@ -121,8 +117,8 @@ describe('WebSpeechVoiceAdapter non-browser fallback', () => {
 describe('AudioFileVoiceAdapter', () => {
   it('resolves explicit audioUrl or falls back to /audio/showcase/${lang}/${id}.mp3', () => {
     const baseStep: ShowcaseStep = SHOWCASE_STEPS[0];
-    assert.equal(resolveStepAudioUrl(baseStep, 'ar'), '/audio/showcase/ar/step1_filter.mp3');
-    assert.equal(resolveStepAudioUrl(baseStep, 'en'), '/audio/showcase/en/step1_filter.mp3');
+    assert.equal(resolveStepAudioUrl(baseStep, 'ar'), '/audio/showcase/ar/hero.mp3');
+    assert.equal(resolveStepAudioUrl(baseStep, 'en'), '/audio/showcase/en/hero.mp3');
 
     const customStep: ShowcaseStep = {
       ...baseStep,
@@ -158,7 +154,7 @@ describe('AudioFileVoiceAdapter', () => {
       },
     });
 
-    assert.equal(createdUrl, '/audio/showcase/ar/step2_compare.mp3');
+    assert.equal(createdUrl, '/audio/showcase/ar/catalog.mp3');
     assert.equal(mockAudio.played, true);
     assert.equal(mockAudio.playbackRate, 1.2);
     assert.equal(statuses[0], 'speaking');
@@ -256,26 +252,24 @@ describe('createVoiceEngine factory', () => {
   });
 });
 
-describe('SHOWCASE_STEPS integrity (5 chapters · 8 ultra-light Loom scenes)', () => {
+describe('SHOWCASE_STEPS integrity (11 choreographed stations)', () => {
   const expectedTourIds = [
-    'tour-catalog-grid',
+    'tour-hero',
+    'tour-catalog',
     'tour-comparator',
+    'tour-reev-calc',
     'tour-finance-rails',
-    'tour-pdi-preview',
-    'tour-passport-price-badge',
-    'tour-branch-BR-12',
-    'tour-aua-header',
+    'tour-passport-pdi',
+    'tour-maps-hub',
+    'tour-aua-b2b',
+    'tour-aftersales-3s',
+    'tour-nexus-ops',
     'tour-strategy-roi',
   ];
 
-  it('has exact localStorage key, 5 chapters, and 8 ordered interactive scenes', () => {
+  it('has exact localStorage key and 11 ordered stations with unique ids and exact tourIds', () => {
     assert.equal(SHOWCASE_LOCAL_STORAGE_KEY, 'eltarek_tariq_pass_showcase_seen_v1');
-    assert.equal(SHOWCASE_CHAPTERS.length, 5);
-    assert.deepEqual(
-      SHOWCASE_CHAPTERS.map((c) => c.chapter),
-      [1, 2, 3, 4, 5]
-    );
-    assert.equal(SHOWCASE_STEPS.length, 8);
+    assert.equal(SHOWCASE_STEPS.length, 11);
 
     const ids = new Set<string>();
     const tourIds = SHOWCASE_STEPS.map((s) => s.target.tourId);
@@ -283,7 +277,6 @@ describe('SHOWCASE_STEPS integrity (5 chapters · 8 ultra-light Loom scenes)', (
 
     SHOWCASE_STEPS.forEach((step, idx) => {
       assert.equal(step.order, idx + 1);
-      assert.ok(step.chapter >= 1 && step.chapter <= 5);
       assert.ok(!ids.has(step.id), `Duplicate step id: ${step.id}`);
       ids.add(step.id);
 
@@ -291,58 +284,33 @@ describe('SHOWCASE_STEPS integrity (5 chapters · 8 ultra-light Loom scenes)', (
       assert.ok(step.badgeEn.trim().length > 0, `Empty badgeEn on ${step.id}`);
       assert.ok(step.titleAr.trim().length > 0, `Empty titleAr on ${step.id}`);
       assert.ok(step.titleEn.trim().length > 0, `Empty titleEn on ${step.id}`);
-      assert.ok(step.narrationAr.trim().length >= 40, `Too short narrationAr on ${step.id}`);
-      assert.ok(step.narrationAr.trim().length <= 260, `Too dense narrationAr on ${step.id}: ${step.narrationAr.length}`);
-      assert.ok(step.narrationEn.trim().length >= 40, `Too short narrationEn on ${step.id}`);
-      assert.ok(step.narrationEn.trim().length <= 260, `Too dense narrationEn on ${step.id}: ${step.narrationEn.length}`);
-
-      // Verify full Arabic Tashkeel vocalization on spokenAr for 100% accurate TTS pronunciation
-      assert.ok(step.spokenAr && step.spokenAr.trim().length > 0, `Missing spokenAr on ${step.id}`);
-      const tashkeelCount = (step.spokenAr.match(/[\u064B-\u0652]/g) || []).length;
-      assert.ok(tashkeelCount >= 15, `Expected full Arabic Tashkeel on ${step.id}, got ${tashkeelCount}`);
-
-      // Guardrail: interactive clicks must NEVER trigger live bookings, vouchers, or CRM submissions
-      if (step.interaction) {
-        assert.ok(!step.interaction.clickTourId.includes('submit'));
-        assert.ok(!step.interaction.clickTourId.includes('issue'));
-        assert.ok(!step.interaction.clickTourId.includes('book'));
-      }
+      assert.ok(step.narrationAr.trim().length >= 80, `Short narrationAr on ${step.id}`);
+      assert.ok(step.narrationEn.trim().length >= 80, `Short narrationEn on ${step.id}`);
     });
-
-    const totalEstimatedSeconds = SHOWCASE_STEPS.reduce((acc, s) => acc + s.estimatedSeconds, 0);
-    assert.ok(
-      totalEstimatedSeconds >= 70 && totalEstimatedSeconds <= 160,
-      `Expected ultra-light <= 2.5 min target runtime, got ${totalEstimatedSeconds}s`
-    );
   });
 
-  it('configures management mode flags on Chapter 5 Executive Finale step', () => {
-    const strategyStep = SHOWCASE_STEPS.find((s) => s.id === 'step8_executive');
+  it('configures management mode flags on Nexus and Strategy stations', () => {
+    const nexusStep = SHOWCASE_STEPS.find((s) => s.id === 'nexus_ops');
+    const strategyStep = SHOWCASE_STEPS.find((s) => s.id === 'strategy_roi');
+    assert.equal(nexusStep?.target.requiresManagementMode, true);
+    assert.equal(nexusStep?.target.nexusSubTab, 'command');
     assert.equal(strategyStep?.target.requiresManagementMode, true);
     assert.equal(strategyStep?.target.strategySubTab, 'pitch_value');
   });
 
-  it('enforces Evidence Governance across pricing, Maps, AUA/Leader #71, and Baseline disclosures', () => {
-    const pricingStep = SHOWCASE_STEPS.find((s) => s.id === 'step5_gap_pricing');
-    const mapsStep = SHOWCASE_STEPS.find((s) => s.id === 'step6_gap_maps');
-    const auaStep = SHOWCASE_STEPS.find((s) => s.id === 'step7_gap_aua');
-    const strategyStep = SHOWCASE_STEPS.find((s) => s.id === 'step8_executive');
+  it('enforces Evidence Governance on AUA/Leader #71 and 72-source transparency', () => {
+    const auaStep = SHOWCASE_STEPS.find((s) => s.id === 'aua_b2b');
+    const heroStep = SHOWCASE_STEPS.find((s) => s.id === 'hero');
+    const strategyStep = SHOWCASE_STEPS.find((s) => s.id === 'strategy_roi');
 
-    assert.ok(pricingStep, 'step5_gap_pricing must exist');
-    assert.ok(pricingStep.narrationEn.includes('S-024') && pricingStep.narrationEn.includes('S-072'));
-    assert.ok(!pricingStep.narrationEn.toLowerCase().includes('lacks prices'));
+    assert.ok(auaStep, 'aua_b2b station must exist');
+    assert.ok(!auaStep.narrationEn.includes('ranked #71'), 'Must not claim #71 is a regional dealer rank');
+    assert.ok(!auaStep.narrationAr.includes('بترتيب ٧١'), 'Must not claim ٧١ is a dealer rank');
+    assert.ok(auaStep.narrationEn.includes('FRA Registration #71'), 'Must cite Leader FRA Registration #71');
+    assert.ok(auaStep.narrationEn.includes('Incolease'), 'Must cite Incolease B2B');
+    assert.ok(auaStep.narrationEn.includes('AUA Used Cars'), 'Must describe AUA Used Cars & Trade-In');
 
-    assert.ok(mapsStep, 'step6_gap_maps must exist');
-    assert.ok(mapsStep.narrationEn.includes('17 listings') && mapsStep.narrationEn.includes('14 physical sites'));
-    assert.ok(mapsStep.narrationEn.includes('3.1 stars'));
-
-    assert.ok(auaStep, 'step7_gap_aua step must exist');
-    assert.ok(!auaStep.narrationEn.includes('ranked #71'));
-    assert.ok(auaStep.narrationEn.includes('FRA #71'));
-    assert.ok(auaStep.narrationEn.includes('Incolease'));
-
-    assert.ok(strategyStep, 'step8_executive must exist');
-    assert.ok(strategyStep.narrationEn.includes('Baseline: Not Available'));
-    assert.ok(strategyStep.narrationEn.includes('60-day pilot'));
+    assert.ok(heroStep && !heroStep.narrationEn.includes('16% market share'), 'Must not claim unverified 16% market share');
+    assert.ok(strategyStep?.narrationEn.includes('72 verified sources'), 'Must cite 72 verified sources (S-001–S-072)');
   });
 });

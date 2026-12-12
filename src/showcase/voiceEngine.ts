@@ -31,7 +31,6 @@ export const SHOWCASE_VOICE_CONFIG: VoiceEngineConfig = {
 export interface VoiceCallbacks {
   onStatusChange?: (status: VoicePlaybackStatus) => void;
   onChunkChange?: (chunkText: string, chunkIndex: number, totalChunks: number) => void;
-  onAudioLevel?: (level: number, lowRatio: number) => void;
   onComplete?: () => void;
   onError?: (error: Error) => void;
 }
@@ -52,7 +51,6 @@ export interface VoiceAdapter {
   stop(): void;
   setMuted(muted: boolean): void;
   setPlaybackRate(rateMultiplier: number): void;
-  prime?(): void;
   destroy(): void;
 }
 
@@ -68,7 +66,6 @@ export interface VoiceController {
   stop(): void;
   setMuted(muted: boolean): void;
   setPlaybackRate(rateMultiplier: number): void;
-  prime?(): void;
   destroy(): void;
 }
 
@@ -592,12 +589,6 @@ export function resolveStepAudioUrl(step: ShowcaseStep, lang: 'ar' | 'en'): stri
 export class AudioFileVoiceAdapter implements VoiceAdapter {
   readonly name = 'audio-file';
   private audio: HTMLAudioElement | null = null;
-  private sharedAudio: HTMLAudioElement | null = null;
-  private audioCtx: AudioContext | null = null;
-  private analyserNode: AnalyserNode | null = null;
-  private freqBins: Uint8Array<ArrayBuffer> | null = null;
-  private meterRafId: number | null = null;
-  private activeLevelCallback: ((level: number, lowRatio: number) => void) | undefined = undefined;
   private captionRunner = new TimedCaptionRunner();
   private muted = false;
   private rateMultiplier = 1;
@@ -611,92 +602,8 @@ export class AudioFileVoiceAdapter implements VoiceAdapter {
         if (typeof Audio === 'undefined') {
           throw new Error('HTMLAudioElement is not available in this environment.');
         }
-        // Reuse a single persistent HTMLAudioElement so browser autoplay unlock
-        // stays valid across asynchronous cursor glides & clicks between chapters.
-        if (!this.sharedAudio) {
-          this.sharedAudio = new Audio(url);
-        } else {
-          this.sharedAudio.src = url;
-        }
-        return this.sharedAudio;
+        return new Audio(url);
       });
-  }
-
-  private ensureAnalyserConnected(audio: HTMLAudioElement): void {
-    if (audio !== this.sharedAudio || typeof window === 'undefined') return;
-    if (this.analyserNode) {
-      if (this.audioCtx && this.audioCtx.state === 'suspended') {
-        void this.audioCtx.resume().catch(() => {});
-      }
-      return;
-    }
-    try {
-      const AudioCtxCtor =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-      if (!AudioCtxCtor) return;
-      const ctx = new AudioCtxCtor();
-      const source = ctx.createMediaElementSource(audio);
-      const analyser = ctx.createAnalyser();
-      analyser.fftSize = 256;
-      analyser.smoothingTimeConstant = 0.48;
-      source.connect(analyser);
-      analyser.connect(ctx.destination);
-      this.audioCtx = ctx;
-      this.analyserNode = analyser;
-      this.freqBins = new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount));
-      if (ctx.state === 'suspended') {
-        void ctx.resume().catch(() => {});
-      }
-    } catch {
-      // Non-critical: playback continues normally even if Web Audio is restricted
-    }
-  }
-
-  private stopMeter(): void {
-    if (this.meterRafId !== null && typeof cancelAnimationFrame === 'function') {
-      cancelAnimationFrame(this.meterRafId);
-    }
-    this.meterRafId = null;
-    this.activeLevelCallback?.(0, 0);
-  }
-
-  private startMeter(myRunId: number): void {
-    this.stopMeter();
-    if (typeof requestAnimationFrame !== 'function' || !this.activeLevelCallback) return;
-
-    const tick = () => {
-      if (myRunId !== this.runId || !this.audio || this.audio.paused || this.audio.ended) {
-        this.meterRafId = null;
-        this.activeLevelCallback?.(0, 0);
-        return;
-      }
-
-      if (this.muted) {
-        this.activeLevelCallback?.(0, 0);
-      } else if (this.analyserNode && this.freqBins) {
-        this.analyserNode.getByteFrequencyData(this.freqBins);
-        let lowSum = 0;
-        for (let i = 1; i <= 4 && i < this.freqBins.length; i += 1) {
-          lowSum += this.freqBins[i];
-        }
-        let midSum = 0;
-        for (let i = 5; i <= 16 && i < this.freqBins.length; i += 1) {
-          midSum += this.freqBins[i];
-        }
-        const lowAvg = lowSum / 4;
-        const midAvg = midSum / 12;
-        const norm = (lowAvg * 0.55 + midAvg * 0.45) / 255;
-        const level = Math.min(1, Math.max(0, (norm - 0.05) * 2.25));
-        const denom = lowAvg + midAvg;
-        const lowRatio = denom > 8 ? lowAvg / denom : 0.5;
-        this.activeLevelCallback?.(level, lowRatio);
-      }
-
-      this.meterRafId = requestAnimationFrame(tick);
-    };
-
-    this.meterRafId = requestAnimationFrame(tick);
   }
 
   async speak(params: VoiceSpeakParams): Promise<void> {
@@ -704,7 +611,6 @@ export class AudioFileVoiceAdapter implements VoiceAdapter {
     const myRunId = ++this.runId;
     this.muted = params.muted;
     this.rateMultiplier = params.rateMultiplier;
-    this.activeLevelCallback = params.callbacks?.onAudioLevel;
 
     const text = params.lang === 'ar' ? params.step.narrationAr : params.step.narrationEn;
     const chunks = splitTextIntoSpeechChunks(text, 165);
@@ -713,7 +619,6 @@ export class AudioFileVoiceAdapter implements VoiceAdapter {
     try {
       const audio = this.audioFactory(url);
       this.audio = audio;
-      this.ensureAnalyserConnected(audio);
       audio.muted = this.muted;
       audio.playbackRate = Math.max(0.5, Math.min(2.0, this.rateMultiplier));
 
@@ -733,32 +638,25 @@ export class AudioFileVoiceAdapter implements VoiceAdapter {
 
       audio.onended = () => {
         if (myRunId !== this.runId) return;
-        this.stopMeter();
         params.callbacks?.onStatusChange?.('ended');
         params.callbacks?.onComplete?.();
       };
 
       audio.onerror = () => {
         if (myRunId !== this.runId) return;
-        this.stopMeter();
         // Graceful fallback to timed captions if MP3 is missing
         this.captionRunner.start(chunks, params.lang, this.rateMultiplier, params.callbacks);
       };
 
       params.callbacks?.onStatusChange?.('speaking');
       await audio.play();
-      if (myRunId === this.runId) {
-        this.startMeter(myRunId);
-      }
     } catch {
       if (myRunId !== this.runId) return;
-      this.stopMeter();
       this.captionRunner.start(chunks, params.lang, this.rateMultiplier, params.callbacks);
     }
   }
 
   pause(): void {
-    this.stopMeter();
     this.captionRunner.pause();
     try {
       this.audio?.pause();
@@ -768,17 +666,9 @@ export class AudioFileVoiceAdapter implements VoiceAdapter {
   }
 
   resume(): void {
-    const resumeRunId = this.runId;
     this.captionRunner.resume();
     try {
-      const p = this.audio?.play();
-      if (p && typeof p.then === 'function') {
-        void p.then(() => {
-          if (resumeRunId === this.runId) {
-            this.startMeter(resumeRunId);
-          }
-        }).catch(() => {});
-      }
+      void this.audio?.play();
     } catch {
       // ignore
     }
@@ -786,7 +676,6 @@ export class AudioFileVoiceAdapter implements VoiceAdapter {
 
   stop(): void {
     this.runId += 1;
-    this.stopMeter();
     this.captionRunner.stop();
     if (this.audio) {
       try {
@@ -804,22 +693,8 @@ export class AudioFileVoiceAdapter implements VoiceAdapter {
 
   setMuted(muted: boolean): void {
     this.muted = muted;
-    if (muted) {
-      this.activeLevelCallback?.(0, 0);
-    }
     if (this.audio) {
       this.audio.muted = muted;
-    }
-  }
-
-  prime(): void {
-    if (typeof window === 'undefined' || typeof Audio === 'undefined') return;
-    if (!this.sharedAudio) {
-      this.sharedAudio = new Audio();
-    }
-    this.ensureAnalyserConnected(this.sharedAudio);
-    if (this.audioCtx && this.audioCtx.state === 'suspended') {
-      void this.audioCtx.resume().catch(() => {});
     }
   }
 
@@ -833,27 +708,6 @@ export class AudioFileVoiceAdapter implements VoiceAdapter {
 
   destroy(): void {
     this.stop();
-    this.activeLevelCallback = undefined;
-    if (this.audioCtx) {
-      try {
-        void this.audioCtx.close();
-      } catch {
-        // ignore
-      }
-      this.audioCtx = null;
-      this.analyserNode = null;
-      this.freqBins = null;
-    }
-    if (this.sharedAudio) {
-      try {
-        this.sharedAudio.pause();
-        this.sharedAudio.removeAttribute('src');
-        this.sharedAudio.load();
-      } catch {
-        // ignore
-      }
-      this.sharedAudio = null;
-    }
   }
 }
 
@@ -1109,9 +963,6 @@ export function createVoiceEngine(config?: Partial<VoiceEngineConfig>): VoiceCon
     setPlaybackRate(nextRate) {
       rateMultiplier = Math.max(0.5, Math.min(2.0, nextRate || 1));
       adapter.setPlaybackRate(rateMultiplier);
-    },
-    prime() {
-      adapter.prime?.();
     },
     destroy() {
       adapter.destroy();

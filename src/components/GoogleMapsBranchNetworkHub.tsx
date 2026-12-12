@@ -1049,7 +1049,6 @@ export default function GoogleMapsBranchNetworkHub({ lang, onCreateTicket }: Pro
                 return (
                   <div
                     key={b.id}
-                    data-tour-id={`tour-branch-${b.id}`}
                     onClick={() => setSelectedAuditBranch(b)}
                     role="button"
                     tabIndex={0}

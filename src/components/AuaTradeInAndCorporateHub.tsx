@@ -370,14 +370,8 @@ export default function AuaTradeInAndCorporateHub({
           </div>
 
           {/* Multi-Portal Certified Used Inventory Syndication (ContactCars, Hatla2ee, Dubizzle, YallaMotor) */}
-          <div
-            data-tour-id="tour-aua-syndication"
-            className="rounded-2xl border border-white/10 bg-[#111726] p-6 space-y-4"
-          >
-            <div
-              data-tour-id="tour-aua-header"
-              className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3"
-            >
+          <div className="rounded-2xl border border-white/10 bg-[#111726] p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
               <div>
                 <h3 className="text-base font-bold text-white flex items-center gap-2">
                   <Share2 className="w-4 h-4 text-sky-400" />

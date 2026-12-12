@@ -379,10 +379,7 @@ export const EnterpriseNexusHub: React.FC<EnterpriseNexusHubProps> = ({
         <div className="space-y-6">
           {/* Row 1: Branch Attach-Rate Anomaly Detector (F-10) + Active UTM Attribution (F-03) */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            <div
-              data-tour-id="tour-nexus-radar"
-              className="lg:col-span-7 rounded-2xl border border-white/10 bg-[#111726] p-5 space-y-4"
-            >
+            <div className="lg:col-span-7 rounded-2xl border border-white/10 bg-[#111726] p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
                 <div className="flex items-center gap-2">
                   <ShieldAlert className="w-5 h-5 text-amber-400 shrink-0" />
