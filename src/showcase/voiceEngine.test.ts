@@ -258,8 +258,8 @@ describe('createVoiceEngine factory', () => {
 
 describe('SHOWCASE_STEPS integrity (5 chapters · 8 ultra-light Loom scenes)', () => {
   const expectedTourIds = [
-    'tour-filter-dfsk',
-    'tour-btn-compare-dfsk-e5-plus-2027',
+    'tour-catalog-grid',
+    'tour-comparator',
     'tour-finance-rails',
     'tour-pdi-preview',
     'tour-passport-price-badge',

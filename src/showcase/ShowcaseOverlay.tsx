@@ -57,6 +57,8 @@ export interface ShowcaseOverlayProps {
   playbackStatus: VoicePlaybackStatus;
   isMuted: boolean;
   playbackRate: number;
+  audioLevel: number;
+  audioLowRatio: number;
   totalElapsedSec: number;
   totalDurationSec: number;
   activeSubtitle: string;
@@ -102,6 +104,8 @@ export const ShowcaseOverlay: React.FC<ShowcaseOverlayProps> = ({
   playbackStatus,
   isMuted,
   playbackRate,
+  audioLevel,
+  audioLowRatio,
   totalElapsedSec,
   totalDurationSec,
   activeSubtitle,
@@ -138,15 +142,6 @@ export const ShowcaseOverlay: React.FC<ShowcaseOverlayProps> = ({
     return targetBottom > viewportHeight - 190 && highlightRect.top > 180;
   }, [highlightRect, viewportHeight]);
 
-  const hudCenterX = isAr ? viewportWidth - 205 : 205;
-  const pointDirection: 'left' | 'right' | 'center' = !pointerState.visible
-    ? 'center'
-    : pointerState.x < hudCenterX - 50
-      ? 'left'
-      : pointerState.x > hudCenterX + 50
-        ? 'right'
-        : 'center';
-
   // 1. Welcome Gate Modal (first visit)
   if (isWelcomeOpen && !isActive && !isFinaleOpen) {
     return (
@@ -182,10 +177,6 @@ export const ShowcaseOverlay: React.FC<ShowcaseOverlayProps> = ({
               chapter={1}
               isSpeaking={false}
               isMuted={false}
-              pointerVisible={false}
-              pointerClicking={false}
-              pointerMode="none"
-              pointDirection="center"
               size="lg"
               lang={lang}
             />
@@ -193,7 +184,7 @@ export const ShowcaseOverlay: React.FC<ShowcaseOverlayProps> = ({
               <div className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-[11px] font-bold text-emerald-400">
                 <Sparkles className="h-3 w-3" />
                 <span>
-                  {isAr ? `عرض تفاعلي خفيف • ${durationMinutesLabel}` : `Light Live Demo • ${durationMinutesLabel}`}
+                  {isAr ? `عرض تفاعلي مباشر • ${durationMinutesLabel}` : `Live Product Demo • ${durationMinutesLabel}`}
                 </span>
               </div>
               <h2 id="showcase-welcome-title" className="text-xl sm:text-2xl font-bold leading-snug">
@@ -296,10 +287,6 @@ export const ShowcaseOverlay: React.FC<ShowcaseOverlayProps> = ({
               chapter={5}
               isSpeaking={false}
               isMuted={false}
-              pointerVisible={false}
-              pointerClicking={false}
-              pointerMode="none"
-              pointDirection="center"
               size="lg"
               lang={lang}
             />
@@ -383,7 +370,7 @@ export const ShowcaseOverlay: React.FC<ShowcaseOverlayProps> = ({
           type="button"
           onClick={onStartTour}
           aria-label={isAr ? 'ابدأ العرض التفاعلي الموجه' : 'Start Interactive Guided Demo'}
-          className={`group flex items-center gap-2 rounded-full border ps-2 pe-3.5 py-1.5 shadow-xl backdrop-blur-md transition-all hover:scale-[1.03] active:scale-[0.98] cursor-pointer ${
+          className={`group flex items-center gap-2 rounded-full border ps-1.5 pe-3.5 py-1.5 shadow-xl backdrop-blur-md transition-all hover:scale-[1.03] active:scale-[0.98] cursor-pointer ${
             isDark
               ? 'bg-slate-900/92 border-emerald-500/45 text-white hover:border-emerald-400'
               : 'bg-white/95 border-emerald-600/35 text-slate-900 hover:border-emerald-600'
@@ -393,10 +380,6 @@ export const ShowcaseOverlay: React.FC<ShowcaseOverlayProps> = ({
             chapter={1}
             isSpeaking={false}
             isMuted={false}
-            pointerVisible={false}
-            pointerClicking={false}
-            pointerMode="none"
-            pointDirection="center"
             size="sm"
             lang={lang}
           />
@@ -414,7 +397,7 @@ export const ShowcaseOverlay: React.FC<ShowcaseOverlayProps> = ({
     );
   }
 
-  // 4. Active Mode: Spotlight + Zero-Lag Loom Pointer + Sleek Compact Corner Presenter HUD
+  // 4. Active Mode: Spotlight + Pixel-Exact RTL-Safe Pointer + Live Camera Presenter HUD
   const padding = 8;
   const spotTop = highlightRect ? Math.max(4, highlightRect.top - padding) : 0;
   const spotLeft = highlightRect ? Math.max(4, highlightRect.left - padding) : 0;
@@ -431,7 +414,8 @@ export const ShowcaseOverlay: React.FC<ShowcaseOverlayProps> = ({
   const PrevIcon = isAr ? ChevronRight : ChevronLeft;
   const NextIcon = isAr ? ChevronLeft : ChevronRight;
 
-  const pointerNearRight = viewportWidth > 0 && pointerState.x > viewportWidth - 220;
+  const pointerNearRight = viewportWidth > 0 && pointerState.x > viewportWidth - 210;
+  const pointerNearBottom = viewportHeight > 0 && pointerState.y > viewportHeight - 100;
 
   return (
     <div className="no-print" dir={isAr ? 'rtl' : 'ltr'}>
@@ -465,19 +449,21 @@ export const ShowcaseOverlay: React.FC<ShowcaseOverlayProps> = ({
         />
       )}
 
-      {/* Loom-Style Animated Pointer (transitions ONLY when gliding between targets; zero scroll lag) */}
+      {/* Pixel-Exact Loom Pointer (explicit dir="ltr" + w-0 h-0 + absolute tip anchor eliminates RTL shift!) */}
       {pointerState.visible && (
         <div
           aria-hidden="true"
+          dir="ltr"
           data-testid="showcase-visual-pointer"
-          className="fixed top-0 left-0 z-[112] pointer-events-none"
+          className="fixed top-0 left-0 z-[112] pointer-events-none w-0 h-0 overflow-visible"
           style={{
             transform: `translate3d(${pointerState.x}px, ${pointerState.y}px, 0)`,
             transition: pointerState.gliding
-              ? 'transform 500ms cubic-bezier(0.22, 1, 0.36, 1)'
+              ? 'transform 480ms cubic-bezier(0.22, 1, 0.36, 1)'
               : 'none',
           }}
         >
+          {/* Target ripple ring centered right on tip (0,0) */}
           <span
             className="absolute top-0 left-0 rounded-full border-2 border-amber-400 bg-amber-400/20"
             style={{
@@ -496,15 +482,16 @@ export const ShowcaseOverlay: React.FC<ShowcaseOverlayProps> = ({
             />
           )}
 
-          {/* Crisp 34px Pointer Arrow aligned so the tip sits right on (x, y) */}
+          {/* Crisp 34px Arrow positioned at exact (0,0) with tip offset (-3px, -2px) */}
           <svg
             width="34"
             height="34"
             viewBox="0 0 32 32"
-            className={`drop-shadow-[0_6px_12px_rgba(0,0,0,0.75)] transition-transform duration-150 ${
+            data-testid="showcase-pointer-svg"
+            className={`absolute top-0 left-0 drop-shadow-[0_6px_12px_rgba(0,0,0,0.75)] transition-transform duration-150 ${
               pointerState.clicking ? 'scale-90' : 'scale-100'
             }`}
-            style={{ transform: 'translate(-3px, -2px)', transformOrigin: 'top left' }}
+            style={{ transform: 'translate(-3px, -2px)', transformOrigin: '3px 2px' }}
           >
             <path
               d="M3 2 L27 13.5 L16.5 17 L13 28 Z"
@@ -518,9 +505,11 @@ export const ShowcaseOverlay: React.FC<ShowcaseOverlayProps> = ({
           {pointerState.callout && (
             <div
               dir={isAr ? 'rtl' : 'ltr'}
-              className={`absolute top-7 whitespace-nowrap rounded-full border border-amber-400/75 bg-slate-950/95 px-3 py-1 text-[11px] font-extrabold text-amber-300 shadow-2xl ${
-                pointerNearRight ? 'right-2' : 'left-6'
-              }`}
+              className="absolute whitespace-nowrap rounded-full border border-amber-400/75 bg-slate-950/95 px-3 py-1 text-[11px] font-extrabold text-amber-300 shadow-2xl"
+              style={{
+                top: pointerNearBottom ? '-34px' : '28px',
+                ...(pointerNearRight ? { right: '4px' } : { left: '16px' }),
+              }}
             >
               {pointerState.callout}
             </div>
@@ -528,7 +517,7 @@ export const ShowcaseOverlay: React.FC<ShowcaseOverlayProps> = ({
         </div>
       )}
 
-      {/* Compact Corner Presenter HUD */}
+      {/* Compact Corner Live-Camera Presenter HUD */}
       <div
         role="region"
         aria-label={isAr ? 'المرشد التفاعلي للعرض' : 'Interactive Presenter HUD'}
@@ -549,10 +538,9 @@ export const ShowcaseOverlay: React.FC<ShowcaseOverlayProps> = ({
               chapter={currentStep.chapter}
               isSpeaking={isSpeaking}
               isMuted={isMuted}
-              pointerVisible={pointerState.visible}
+              audioLevel={audioLevel}
+              audioLowRatio={audioLowRatio}
               pointerClicking={pointerState.clicking}
-              pointerMode={pointerState.mode}
-              pointDirection={pointDirection}
               size="md"
               lang={lang}
             />

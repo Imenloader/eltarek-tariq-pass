@@ -119,7 +119,10 @@ export const ShowcaseProvider: React.FC<ShowcaseProviderProps> = ({
   const [playbackStatus, setPlaybackStatus] = useState<VoicePlaybackStatus>('idle');
   const [isMuted, setIsMuted] = useState(false);
   const [playbackRate, setPlaybackRate] = useState<number>(1);
+  const [audioLevel, setAudioLevel] = useState<number>(0);
+  const [audioLowRatio, setAudioLowRatio] = useState<number>(0.5);
   const [stepElapsedSec, setStepElapsedSec] = useState<number>(0);
+  const lastAudioEmitRef = useRef<number>(0);
   const [activeSubtitle, setActiveSubtitle] = useState('');
   const [highlightRect, setHighlightRect] = useState<HighlightRect | null>(null);
   const [pointerState, setPointerState] = useState<PointerVisualState>(getInitialPointerCenter);
@@ -221,7 +224,7 @@ export const ShowcaseProvider: React.FC<ShowcaseProviderProps> = ({
       options?: {
         followPointer?: boolean;
         pointerMode?: 'click' | 'focus';
-        pointerAnchor?: 'center' | 'top';
+        pointerAnchor?: 'click' | 'edge';
         callout?: string;
         waitingForPresenter?: boolean;
         onFound?: (el: HTMLElement) => void;
@@ -261,20 +264,24 @@ export const ShowcaseProvider: React.FC<ShowcaseProviderProps> = ({
             height: rect.height,
           });
           if (options?.followPointer) {
-            const rawX = rect.left + rect.width * 0.5;
-            const rawY =
-              options.pointerAnchor === 'top'
-                ? rect.top + Math.min(28, rect.height * 0.35)
-                : rect.top + rect.height * 0.5;
-            const clampedX = clampCoord(rawX, 28, Math.max(40, vw - 28));
-            const clampedY = clampCoord(rawY, 68, Math.max(80, vh - 48));
+            const isEdgeAnchor = options.pointerAnchor === 'edge';
+            const rawX = isEdgeAnchor
+              ? langRef.current === 'ar'
+                ? rect.right - Math.min(26, rect.width * 0.15)
+                : rect.left + Math.min(26, rect.width * 0.15)
+              : rect.left + rect.width * 0.5;
+            const rawY = isEdgeAnchor
+              ? rect.top + Math.min(24, rect.height * 0.45)
+              : rect.top + rect.height * 0.6;
+            const clampedX = clampCoord(rawX, 18, Math.max(40, vw - 18));
+            const clampedY = clampCoord(rawY, 12, Math.max(40, vh - 36));
             const useGlide = !hasInitialGlideFired && !fromScrollEvent;
             if (!hasInitialGlideFired && !fromScrollEvent) {
               hasInitialGlideFired = true;
               glideEndTimer = setTimeout(() => {
                 if (disposed) return;
                 setPointerState((prev) => (prev.gliding ? { ...prev, gliding: false } : prev));
-              }, 540);
+              }, 520);
             }
             setPointerState((prev) => ({
               ...prev,
@@ -470,6 +477,7 @@ export const ShowcaseProvider: React.FC<ShowcaseProviderProps> = ({
     setIsActive(false);
     isActiveRef.current = false;
     setPlaybackStatus('idle');
+    setAudioLevel(0);
     setStepElapsedSec(0);
     setHighlightRect(null);
     setPointerState(getInitialPointerCenter());
@@ -491,10 +499,22 @@ export const ShowcaseProvider: React.FC<ShowcaseProviderProps> = ({
         onStatusChange: (status) => {
           if (stepRunIdRef.current !== myRunId) return;
           setPlaybackStatus(status);
+          if (status !== 'speaking') {
+            setAudioLevel(0);
+          }
         },
         onChunkChange: (chunkText) => {
           if (stepRunIdRef.current !== myRunId) return;
           setActiveSubtitle(chunkText);
+        },
+        onAudioLevel: (level, lowRatio) => {
+          if (stepRunIdRef.current !== myRunId) return;
+          const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+          if (level === 0 || now - lastAudioEmitRef.current >= 42) {
+            lastAudioEmitRef.current = now;
+            setAudioLevel(level);
+            setAudioLowRatio(lowRatio);
+          }
         },
         onComplete: () => {
           if (!isActiveRef.current || stepRunIdRef.current !== myRunId) return;
@@ -561,7 +581,7 @@ export const ShowcaseProvider: React.FC<ShowcaseProviderProps> = ({
         acquireTargetElement(interaction.resultTourId || step.target.tourId, {
           followPointer: true,
           pointerMode: 'focus',
-          pointerAnchor: 'center',
+          pointerAnchor: 'edge',
           callout,
           waitingForPresenter: false,
         });
@@ -578,7 +598,7 @@ export const ShowcaseProvider: React.FC<ShowcaseProviderProps> = ({
         acquireTargetElement(interaction.clickTourId, {
           followPointer: true,
           pointerMode: 'click',
-          pointerAnchor: 'center',
+          pointerAnchor: 'click',
           callout,
           waitingForPresenter: mode === 'presenter',
           onFound: (el) => {
@@ -653,7 +673,7 @@ export const ShowcaseProvider: React.FC<ShowcaseProviderProps> = ({
         acquireTargetElement(interaction.resultTourId || step.target.tourId, {
           followPointer: true,
           pointerMode: 'focus',
-          pointerAnchor: 'center',
+          pointerAnchor: 'edge',
           callout,
         });
         speakCurrentStep(step, clamped, activeLang, myRunId);
@@ -674,7 +694,7 @@ export const ShowcaseProvider: React.FC<ShowcaseProviderProps> = ({
         acquireTargetElement(interaction.clickTourId, {
           followPointer: true,
           pointerMode: 'click',
-          pointerAnchor: 'center',
+          pointerAnchor: 'click',
           callout,
           waitingForPresenter: mode === 'presenter',
         });
@@ -726,7 +746,7 @@ export const ShowcaseProvider: React.FC<ShowcaseProviderProps> = ({
         acquireTargetElement(interaction.resultTourId || step.target.tourId, {
           followPointer: true,
           pointerMode: 'focus',
-          pointerAnchor: 'center',
+          pointerAnchor: 'edge',
           callout,
         });
         speakCurrentStep(step, clamped, activeLang, myRunId);
@@ -787,6 +807,7 @@ export const ShowcaseProvider: React.FC<ShowcaseProviderProps> = ({
       safeMarkSeenFlag();
       setIsWelcomeOpen(false);
       setIsFinaleOpen(false);
+      getVoiceController().prime?.();
 
       if (!isActiveRef.current) {
         savedSnapshotRef.current = getUiSnapshotRef.current();
@@ -1045,6 +1066,8 @@ export const ShowcaseProvider: React.FC<ShowcaseProviderProps> = ({
         playbackStatus={playbackStatus}
         isMuted={isMuted}
         playbackRate={playbackRate}
+        audioLevel={audioLevel}
+        audioLowRatio={audioLowRatio}
         totalElapsedSec={totalElapsedSec}
         totalDurationSec={totalDurationSec}
         activeSubtitle={activeSubtitle}
